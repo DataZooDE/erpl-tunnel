@@ -175,10 +175,13 @@ function(add_mesh_shim MESH_ID SHIM_DIR SYM DEFINE)
         list(APPEND _go_env "CC=${MINGW_CC}" "CGO_LDFLAGS=-static-libgcc")
     endif()
 
+    # -buildvcs=false: the shim's bytes must not depend on git metadata. Without it, a build
+    # from a source tree whose git state Go cannot read (a source archive, a synced copy, a
+    # submodule of a host project) fails with "error obtaining VCS status".
     add_custom_command(
         OUTPUT ${SHIM_LIB}
         COMMAND ${CMAKE_COMMAND} -E env ${_go_env}
-                ${GO_EXECUTABLE} build -buildmode=c-shared -o ${SHIM_LIB} .
+                ${GO_EXECUTABLE} build -buildvcs=false -buildmode=c-shared -o ${SHIM_LIB} .
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${SHIM_DIR}
         DEPENDS ${SHIM_GO_SRC} ${PAIR_GO_SRC}
                 ${CMAKE_CURRENT_SOURCE_DIR}/${SHIM_DIR}/go.mod
