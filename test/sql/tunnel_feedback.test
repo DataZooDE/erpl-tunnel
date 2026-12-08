@@ -1,20 +1,15 @@
 # name: test/sql/tunnel_feedback.test
-# description: The feedback banner's two contracts: errors carry an issue link,
+# description: The feedback banner's two contracts: bug-like errors carry an issue link (user mistakes do not),
 #              and the banner itself never writes anything under a test runner.
 # group: [tunnel]
 
 require erpl_tunnel
 
-# --- Every error raised by a registered function picks up the issue link, so a
-#     user who hits one is told where to report it without having to go looking.
+# --- A user's own mistake keeps its diagnostic and gets no "please report it" link:
+#     datazoo-banner adds the issue link only to errors that look like bugs (INTERNAL,
+#     FATAL, unrecognised exceptions). The banner's own tests cover the link itself.
 statement error
 PRAGMA tunnel_create(secret='does_not_exist', remote_host='h', remote_port='80', local_port='9099');
-----
-https://github.com/DataZooDE/erpl-tunnel/issues
-
-# The link is appended, not substituted: the real diagnostic must survive.
-statement error
-PRAGMA tunnel_create(secret='does_not_exist', remote_host='h', remote_port='80', local_port='9095');
 ----
 secret 'does_not_exist' not found
 
@@ -22,7 +17,7 @@ secret 'does_not_exist' not found
 # NOT asserted here. They only exist on builds that bundle a mesh backend, so on
 # SSH-only and musl artifacts the statement fails with a Catalog Error instead of
 # a guarded error, and the assertion would be testing the build flags rather than
-# the guard. The pragma assertions above cover the same guard.
+# the guard. The pragma assertion above covers the same guard.
 
 # --- Errors DuckDB raises before dispatch (binder, catalog, arity) are
 #     deliberately NOT annotated -- they are not ours, and claiming them would
