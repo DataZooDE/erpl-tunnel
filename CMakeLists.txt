@@ -36,7 +36,11 @@ find_package(OpenSSL REQUIRED)
 # duckdb-compat: one source tree for DuckDB 1.5 and 2.0. Header-only
 # API-shape shims (DataZooDE/duckdb-compat); no `#if` on DuckDB versions at
 # call sites.
-add_subdirectory(duckdb-compat)
+# Guarded: when several extensions are linked into one binary (erpl-gateway), the first
+# one to add this shared subproject wins; adding it twice would be a CMake error.
+if(NOT TARGET duckdb_compat)
+    add_subdirectory(duckdb-compat)
+endif()
 include_directories(duckdb-compat/include)
 
 include_directories(
@@ -53,13 +57,21 @@ include_directories(
 
 # PostHog telemetry (same anonymous, opt-out telemetry as erpl / erpl-idoc).
 set(DUCKDB_THIRD_PARTY "${CMAKE_CURRENT_SOURCE_DIR}/duckdb/third_party")
-add_subdirectory(posthog-telemetry)
+# Guarded: when several extensions are linked into one binary (erpl-gateway), the first
+# one to add this shared subproject wins; adding it twice would be a CMake error.
+if(NOT TARGET posthog_telemetry)
+    add_subdirectory(posthog-telemetry)
+endif()
 
 # Feedback banner (header-only). ON here so a printed banner is counted as a
 # banner_shown event through the telemetry instance configured above; it obeys
 # the same erpl_telemetry_enabled opt-out.
 set(DATAZOO_BANNER_TELEMETRY ON CACHE BOOL "" FORCE)
-add_subdirectory(datazoo-banner)
+# Guarded: when several extensions are linked into one binary (erpl-gateway), the first
+# one to add this shared subproject wins; adding it twice would be a CMake error.
+if(NOT TARGET datazoo_banner)
+    add_subdirectory(datazoo-banner)
+endif()
 
 # Base sources — cross-platform (SSH via libssh2 + winsock on Windows). These build
 # on every DuckDB platform.
