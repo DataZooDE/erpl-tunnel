@@ -2,9 +2,11 @@
 
 #include "duckdb/common/exception.hpp"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
+#include <cstring>
+#include <vector>
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -46,6 +48,18 @@ std::string Win32ErrorMessage(DWORD code) {
         out.pop_back();
     }
     return out.empty() ? ("error " + std::to_string(code)) : out;
+}
+
+std::wstring FromUtf8(const std::string &s) {
+    if (s.empty()) {
+        return {};
+    }
+    const int need = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring out(static_cast<size_t>(need > 0 ? need : 0), L'\0');
+    if (need > 0) {
+        MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), out.data(), need);
+    }
+    return out;
 }
 
 std::string ToUtf8(const std::wstring &w) {
@@ -138,6 +152,12 @@ MeshKind MeshLoader::active_kind_ = MeshKind::None;
 MeshApi MeshLoader::api_ = {};
 void *MeshLoader::handle_ = nullptr;
 std::string MeshLoader::extracted_path_;
+std::string MeshLoader::shim_directory_;
+
+void MeshLoader::SetShimDirectory(const std::string &dir) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    shim_directory_ = dir;
+}
 
 const char *MeshKindName(MeshKind kind) {
     switch (kind) {
@@ -205,10 +225,36 @@ using NativePath = std::string;
 // Write the embedded blob somewhere the OS loader can load it from, and return
 // that path. Unix uses a private temp file that is unlinked immediately after
 // loading; Windows uses a content-addressed per-user cache (see ShimCacheRoot).
-NativePath ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len) {
+// `shim_dir` (setting erpl_tunnel_shim_directory) replaces /tmp resp. the cache
+// root when non-empty; it must already exist.
+NativePath ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len, const std::string &shim_dir) {
 #if defined(_WIN32)
-    const std::wstring dir = ShimCacheRoot() + L"\\" + BlobHashHex(blob, len);
-    CreateDirectoryTree(dir);
+    std::wstring dir;
+    if (shim_dir.empty()) {
+        dir = ShimCacheRoot() + L"\\" + BlobHashHex(blob, len);
+        CreateDirectoryTree(dir);
+    } else {
+        std::wstring root = FromUtf8(shim_dir);
+        for (auto &c : root) {
+            if (c == L'/') {
+                c = L'\\';
+            }
+        }
+        while (root.size() > 3 && root.back() == L'\\') {
+            root.pop_back();
+        }
+        const DWORD attrs = GetFileAttributesW(root.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+            const DWORD e = attrs == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_DIRECTORY;
+            throw IOException("Tunnel: could not use the mesh shim directory '" + shim_dir +
+                              "': " + Win32ErrorMessage(e));
+        }
+        dir = root + (root.back() == L'\\' ? L"" : L"\\") + BlobHashHex(blob, len);
+        if (!CreateDirectoryW(dir.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
+            throw IOException("Tunnel: could not create the mesh shim cache directory '" + ToUtf8(dir) +
+                              "' in '" + shim_dir + "': " + Win32ErrorMessage(GetLastError()));
+        }
+    }
     const std::wstring final_path =
         dir + (kind == MeshKind::Tailscale ? L"\\ts_shim.dll" : L"\\nb_shim.dll");
 
@@ -261,20 +307,39 @@ NativePath ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len) {
     }
     return final_path;
 #else
-    char tmpl[] = "/tmp/erpl_tunnel_meshXXXXXX";
-    int fd = mkstemp(tmpl);
-    if (fd < 0) {
-        throw IOException("Tunnel: could not create temp file for the mesh shim.");
+    std::string dir = shim_dir.empty() ? std::string("/tmp") : shim_dir;
+    while (dir.size() > 1 && dir.back() == '/') {
+        dir.pop_back();
     }
+    const std::string pattern = (dir == "/" ? std::string() : dir) + "/erpl_tunnel_meshXXXXXX";
+    std::vector<char> tmpl(pattern.begin(), pattern.end());
+    tmpl.push_back('\0');
+    int fd = mkstemp(tmpl.data());
+    if (fd < 0) {
+        const int e = errno;
+        throw IOException("Tunnel: could not create temp file for the mesh shim in '" + dir +
+                          "': " + std::strerror(e));
+    }
+    const std::string path(tmpl.data());
     // Restrictive perms: only this user may read/execute the extracted library (NFR-5).
     fchmod(fd, 0700);
-    {
-        std::ofstream out(tmpl, std::ios::binary | std::ios::trunc);
-        out.write(reinterpret_cast<const char *>(blob), static_cast<std::streamsize>(len));
+    uint64_t written = 0;
+    while (written < len) {
+        const ssize_t n = ::write(fd, blob + written, static_cast<size_t>(len - written));
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n <= 0) {
+            const int e = n < 0 ? errno : EIO;
+            close(fd);
+            ::remove(path.c_str());
+            throw IOException("Tunnel: could not write the mesh shim to '" + path + "': " + std::strerror(e));
+        }
+        written += static_cast<uint64_t>(n);
     }
     close(fd);
     (void)kind;
-    return std::string(tmpl);
+    return path;
 #endif
 }
 
@@ -360,7 +425,8 @@ const MeshApi &MeshLoader::Activate(MeshKind kind) {
             " cannot be loaded — start a new session for a different mesh.");
     }
 
-    // First activation: extract the embedded blob to a private temp file and dlopen it.
+    // First activation: extract the embedded blob to a private temp file (in
+    // erpl_tunnel_shim_directory if set) and dlopen it.
     const unsigned char *blob = nullptr;
     uint64_t blob_len = 0;
     GetBlob(kind, blob, blob_len);
@@ -368,7 +434,7 @@ const MeshApi &MeshLoader::Activate(MeshKind kind) {
         throw InternalException("Tunnel: mesh shim blob missing for " + std::string(MeshKindName(kind)));
     }
 
-    const NativePath path = ExtractShim(kind, blob, blob_len);
+    const NativePath path = ExtractShim(kind, blob, blob_len, shim_directory_);
     void *h = LoadShim(path, kind);
 
     // Resolve the C ABI (mesh_shim.h). Any missing symbol is a build error.

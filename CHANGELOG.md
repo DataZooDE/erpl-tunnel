@@ -19,6 +19,15 @@ from source if you need them (musl is SSH-only).
 
 ## Unreleased
 
+### Added
+
+- **[mesh]** New setting `erpl_tunnel_shim_directory` (VARCHAR, default empty) chooses where the embedded mesh shim
+  is extracted before it is loaded. Empty keeps today's behaviour (`/tmp/erpl_tunnel_meshXXXXXX` on Linux/macOS,
+  `%LOCALAPPDATA%\DataZoo\erpl-tunnel\shims\<hash>` on Windows). Set it to an existing, writable, exec-allowed
+  directory when `/tmp` is mounted `noexec` (where loading failed with "failed to map segment from shared object"),
+  or to keep the shim inside an embedding application's own state directory. It is read at the first mesh
+  activation, so a host can `SET GLOBAL` it and then lock the configuration. Errors name the directory.
+
 ## v2026.11.24
 
 ### Security

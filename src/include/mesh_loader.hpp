@@ -62,12 +62,18 @@ public:
     // True if this build bundled the shim for `kind` (per MESH_BACKEND).
     static bool IsCompiledIn(MeshKind kind);
 
+    // Directory the shim is extracted into (setting erpl_tunnel_shim_directory).
+    // Empty = the platform default (/tmp on Unix, the %LOCALAPPDATA% cache on
+    // Windows). Process-wide, like the shim itself; read at the first Activate().
+    static void SetShimDirectory(const std::string &dir);
+
 private:
     static std::mutex mutex_;
     static MeshKind active_kind_;
     static MeshApi api_;
     static void *handle_;
     static std::string extracted_path_;
+    static std::string shim_directory_;
 };
 
 } // namespace duckdb

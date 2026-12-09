@@ -83,6 +83,13 @@ static void OnAPIKey(ClientContext &context, SetScope scope, Value &parameter)
     PostHogTelemetry::Instance().SetAPIKey(parameter.GetValue<string>());
 }
 
+static void OnShimDirectory(ClientContext &context, SetScope scope, Value &parameter)
+{
+#ifdef ERPL_TUNNEL_HAS_MESH
+    MeshLoader::SetShimDirectory(parameter.IsNull() ? string() : parameter.GetValue<string>());
+#endif
+}
+
 static void RegisterConfiguration(ExtensionLoader &loader)
 {
     auto &instance = loader.GetDatabaseInstance();
@@ -91,6 +98,13 @@ static void RegisterConfiguration(ExtensionLoader &loader)
                               LogicalType::BOOLEAN, Value(true), OnTelemetryEnabled);
     config.AddExtensionOption("erpl_telemetry_key", "Telemetry key, see https://erpl.io/telemetry for details.", LogicalType::VARCHAR,
                               Value("phc_t3wwRLtpyEmLHYaZCSszG0MqVr74J6wnCrj9D41zk2t"), OnAPIKey);
+    config.AddExtensionOption("erpl_tunnel_shim_directory",
+                              "Directory the mesh (Tailscale/NetBird) shim is extracted to before it is loaded. "
+                              "Empty (default): /tmp on Linux/macOS, %LOCALAPPDATA%\\DataZoo\\erpl-tunnel\\shims "
+                              "on Windows. Set it when /tmp is mounted noexec; the directory must exist, be "
+                              "writable and allow executable mappings. Process-wide; read at the first mesh "
+                              "activation, so SET GLOBAL it before then.",
+                              LogicalType::VARCHAR, Value(""), OnShimDirectory);
     datazoo::RegisterBannerOption(loader);
 }
 

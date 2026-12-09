@@ -71,3 +71,15 @@ The shim is embedded in the extension and written out only on first activation.
   upgrade the extension. It is safe to delete when DuckDB is not running; it will
   be recreated on the next mesh activation. If endpoint protection quarantines it,
   allowlist that path — see [troubleshooting](troubleshooting.md).
+- **Choosing the directory** — `SET GLOBAL erpl_tunnel_shim_directory = '<dir>';`
+  makes the extension extract the shim into `<dir>` instead: on Linux and macOS
+  as `<dir>/erpl_tunnel_meshXXXXXX` (same `0700` file, same unlink after
+  `dlopen`), on Windows as `<dir>\<hash>\ts_shim.dll` in place of the
+  `%LOCALAPPDATA%` cache. Use it when `/tmp` is mounted `noexec`, or when an
+  application embedding DuckDB wants the shim inside its own state directory.
+  The directory must already exist, be writable by the process, and sit on a
+  filesystem that allows executable mappings (not `noexec`); a private `0700`
+  directory is the right choice. The value is read when the shim is extracted —
+  the first mesh activation in the process — so set it before then (a host can
+  set it and then `SET lock_configuration = true`). Empty (the default) keeps the
+  locations above.

@@ -135,6 +135,19 @@ non-local address, and the mesh already encrypts the hop. Remember also that
 `quack_serve` mints a random token unless you pass `token => '…'` — the peer needs
 whichever one is in force.
 
+## Linux / macOS
+
+**`failed to load the Tailscale shim: … failed to map segment from shared object`**
+— the shim is extracted to `/tmp` and loaded from there, and this host mounts
+`/tmp` `noexec`. Point the extension at an exec-allowed directory before the first
+mesh use: `SET GLOBAL erpl_tunnel_shim_directory = '/var/lib/myapp/shims';` (it
+must exist and be writable; `0700` is best). See
+[where the shim is loaded from](one-mesh-per-process.md#where-the-shim-is-loaded-from).
+
+**`could not create temp file for the mesh shim in '<dir>'`** — the directory named
+by `erpl_tunnel_shim_directory` does not exist or is not writable by the DuckDB
+process. The message ends with the OS reason.
+
 ## Windows
 
 **`failed to load the Tailscale shim … The specified module could not be found`**
