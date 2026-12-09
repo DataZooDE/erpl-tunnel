@@ -1,0 +1,30 @@
+# name: test/sql/tunnel_shim_directory_mesh.test
+# description: erpl_tunnel_shim_directory redirects where the embedded mesh shim is
+#              extracted before it is loaded. A host with a noexec /tmp points it at
+#              its own exec-allowed state directory. Mesh builds only.
+# group: [tunnel]
+
+require erpl_tunnel
+
+# Set in the mesh CI jobs; unset elsewhere, so SSH-only builds skip this file.
+require-env ERPL_TUNNEL_MESH
+
+# A directory that does not exist: extraction fails, and the error names the
+# directory so the operator knows which setting to fix. Nothing is latched, so a
+# later activation can still succeed.
+statement ok
+SET GLOBAL erpl_tunnel_shim_directory = '/nonexistent/erpl-tunnel-shim-dir';
+
+statement error
+PRAGMA tunnel_mesh_activate('tailscale');
+----
+in '/nonexistent/erpl-tunnel-shim-dir'
+
+# A fresh writable directory: the shim is extracted there and loads.
+statement ok
+SET GLOBAL erpl_tunnel_shim_directory = '__TEST_DIR__';
+
+query I
+PRAGMA tunnel_mesh_activate('tailscale');
+----
+Tailscale

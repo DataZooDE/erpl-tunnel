@@ -461,6 +461,14 @@ jobs:
       - name: Single-mesh latch proof
         run: make latch_test
 
+      # Ubuntu 24.04 restricts unprivileged user namespaces via AppArmor; the
+      # noexec-/tmp test needs one (unshare -rm) to mount its own tmpfs.
+      - name: Shim directory (noexec /tmp) proof
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          make shim_dir_test
+          ERPL_TUNNEL_MESH=1 build/debug/test/unittest --test-dir . test/sql/tunnel_shim_directory_mesh.test
+
       - name: Real Tailscale enrollment via Headscale
         run: |
           make mesh_up

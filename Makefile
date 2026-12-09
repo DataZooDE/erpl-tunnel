@@ -115,6 +115,16 @@ lazy_load_test:
 	  test/integration/lazy_mesh_load.sh \
 	  $(EXT_DEBUG)
 
+# erpl_tunnel_shim_directory on a noexec /tmp: the default extraction fails, the
+# setting pointing at an exec-allowed directory makes activation work. Runs in an
+# unprivileged user+mount namespace (unshare -rm); skips where that is unavailable.
+# Needs a mesh build:  MESH_BACKEND=tailscale make debug shim_dir_test
+.PHONY: shim_dir_test
+shim_dir_test:
+	DUCKDB_BIN=$(PROJ_DIR)build/debug/duckdb \
+	  test/integration/shim_directory_noexec.sh \
+	  $(EXT_DEBUG)
+
 # Real Tailscale enrollment against a hermetic Headscale (ADR-009). Needs a
 # tailscale build:  MESH_BACKEND=tailscale make debug mesh_e2e
 .PHONY: mesh_e2e mesh_up mesh_down
