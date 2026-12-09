@@ -61,7 +61,7 @@ void MeshBackend::EnsureUp() {
         return;
     }
     // Lazy dlopen + single-mesh latch happens here, on first activation.
-    api_ = &MeshLoader::Activate(opts_.kind);
+    api_ = &MeshLoader::Activate(opts_.kind, opts_.shim_directory);
     if (node_ <= 0) {
         node_ = api_->node_new();
         if (node_ <= 0) {
@@ -171,6 +171,14 @@ using MeshPeerRow = MeshPeer;
 
 } // namespace
 
+std::string ShimDirectorySetting(ClientContext &context) {
+    Value value;
+    if (context.TryGetCurrentSetting("erpl_tunnel_shim_directory", value) && !value.IsNull()) {
+        return value.ToString();
+    }
+    return std::string();
+}
+
 MeshKind SecretMeshKind(ClientContext &context, const std::string &secret_name) {
     if (secret_name.empty()) {
         return MeshKind::None;
@@ -218,6 +226,10 @@ std::shared_ptr<MeshBackend> MeshBackendFromSecret(ClientContext &context, const
     opts.state_dir = get("state_dir");
     auto eph = get("ephemeral");
     opts.ephemeral = (eph == "true" || eph == "1");
+    // Not part of the node cache key below: it only says where the shim goes if
+    // this node is the first mesh activation, and must not split one identity
+    // into two nodes.
+    opts.shim_directory = ShimDirectorySetting(context);
 
     // ONE node per secret, for the life of the process.
     //
@@ -326,7 +338,7 @@ TableFunction MakeMeshTableFunction(const char *name, table_function_bind_t bind
 
 } // namespace
 
-string MeshActivate(ClientContext &, const FunctionParameters &parameters) {
+string MeshActivate(ClientContext &context, const FunctionParameters &parameters) {
     PostHogTelemetry::Instance().RecordFunctionCall("tunnel_mesh_activate");
     if (parameters.values.empty()) {
         throw InvalidInputException("tunnel_mesh_activate('tailscale'|'netbird')");
@@ -336,7 +348,8 @@ string MeshActivate(ClientContext &, const FunctionParameters &parameters) {
     if (kind == MeshKind::None) {
         throw InvalidInputException("tunnel_mesh_activate: backend must be 'tailscale' or 'netbird'.");
     }
-    MeshLoader::Activate(kind); // lazy dlopen + single-mesh latch (throws actionably)
+    // lazy dlopen + single-mesh latch (throws actionably)
+    MeshLoader::Activate(kind, ShimDirectorySetting(context));
     return StringUtil::Format("SELECT '%s' AS active_mesh", MeshKindName(kind));
 }
 

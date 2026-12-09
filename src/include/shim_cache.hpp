@@ -44,18 +44,66 @@ bool ShimHandleMatchesBlob(ShimNativeHandle handle, const unsigned char *blob, u
 // (or rename its directory) until CloseVerifiedShim().
 struct VerifiedShimFile {
     std::string path; // UTF-8
-    ShimNativeHandle handle;
+#if defined(_WIN32)
+    ShimNativeHandle handle = reinterpret_cast<ShimNativeHandle>(static_cast<intptr_t>(-1)); // INVALID_HANDLE_VALUE
+#else
+    ShimNativeHandle handle = -1;
+#endif
     bool rewritten = false; // the file was missing or wrong and has been (re)written
 };
 
 // Make <dir>/<file_name> hold exactly the blob, and return it open and verified.
 // `dir` must exist. Reuses a matching file; replaces a missing, mismatching or
-// non-regular one atomically. Throws ShimFileError naming the file if it cannot
-// be made to match (read-only directory, file locked by another process, ...);
-// never returns a file whose content was not verified.
+// non-regular one atomically: the fresh copy goes to <file_name>.tmp.<random> in
+// the same directory (created exclusively; a name someone already took is skipped
+// for another one), is read back, then renamed over. Every replace is followed by
+// a re-verification. Throws ShimFileError naming the file if it cannot be made to
+// match (read-only directory, file locked by another process, ...); never returns
+// a file whose content was not verified.
 VerifiedShimFile PlaceVerifiedShim(const std::string &dir, const std::string &file_name,
                                    const unsigned char *blob, uint64_t len);
 
 void CloseVerifiedShim(VerifiedShimFile &file);
+
+// The value of erpl_tunnel_shim_directory must be empty (= the platform default)
+// or an absolute path: a relative one would be resolved against whatever the
+// working directory is at the first mesh activation. POSIX: "/...". Windows:
+// "X:\..." or "X:/...", or a UNC path "\\server\share\..."; the drive-relative
+// "C:dir" and the current-drive-rooted "\dir" are not absolute. Header-only: the
+// setting is validated in SSH-only builds too, which do not compile this unit.
+inline bool IsAbsoluteShimDirectory(const std::string &dir) {
+    if (dir.empty()) {
+        return true;
+    }
+#if defined(_WIN32)
+    auto sep = [](char c) { return c == '\\' || c == '/'; };
+    const bool drive = dir.size() >= 3 &&
+                       ((dir[0] >= 'A' && dir[0] <= 'Z') || (dir[0] >= 'a' && dir[0] <= 'z')) &&
+                       dir[1] == ':' && sep(dir[2]);
+    const bool unc = dir.size() >= 3 && sep(dir[0]) && sep(dir[1]) && !sep(dir[2]);
+    return drive || unc;
+#else
+    return dir[0] == '/';
+#endif
+}
+
+#if !defined(_WIN32)
+// erpl_tunnel_shim_directory on Unix: the shim is written there and loaded from
+// there (macOS by path), so nobody else may be able to swap files in it. Opens the
+// directory with O_DIRECTORY|O_NOFOLLOW and checks it with fstat: it must be a
+// real directory (not a symlink), owned by this process's effective user or root,
+// and not group/other-writable unless the sticky bit is set (like /tmp). Throws
+// ShimFileError naming the directory otherwise.
+void CheckShimDirectoryIsSafe(const std::string &dir);
+#else
+// Create <root>\<name> (the content-addressed shim directory under a user-supplied
+// erpl_tunnel_shim_directory) with a protected DACL granting full control to this
+// user, SYSTEM and Administrators only, so that other users of a shared root
+// cannot plant files in it. An existing directory is adopted only if it is a plain
+// directory (no junction/symlink) owned by this user, SYSTEM or Administrators;
+// its DACL is then replaced the same way. Returns the directory path (UTF-8).
+// Throws ShimFileError naming the directory otherwise.
+std::string MakePrivateShimSubdirectory(const std::string &root, const std::string &name);
+#endif
 
 } // namespace erpl_tunnel

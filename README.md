@@ -342,7 +342,7 @@ to switch meshes. See [the guide](docs/guides/one-mesh-per-process.md).
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `erpl_tunnel_shim_directory` | `''` | Directory the embedded mesh shim is extracted to before it is loaded. Empty: `/tmp` on Linux/macOS, `%LOCALAPPDATA%\DataZoo\erpl-tunnel\shims` on Windows. Set it (`SET GLOBAL …`) before the first mesh use when `/tmp` is mounted `noexec`; the directory must exist, be writable and allow executable mappings. [Details](docs/guides/one-mesh-per-process.md#where-the-shim-is-loaded-from). |
+| `erpl_tunnel_shim_directory` | `''` | Directory the embedded mesh shim is extracted to before it is loaded. Empty: `/tmp` on Linux/macOS, `%LOCALAPPDATA%\DataZoo\erpl-tunnel\shims` on Windows. Set it (`SET GLOBAL …`) before the first mesh use when `/tmp` is mounted `noexec`; absolute path, the directory must exist, be writable and allow executable mappings, and on Linux/macOS be owned by the DuckDB user (or root) and not writable by others. [Details](docs/guides/one-mesh-per-process.md#where-the-shim-is-loaded-from). |
 | `erpl_telemetry_enabled` | `true` | Anonymous usage telemetry, see [Telemetry](#-telemetry). |
 | `datazoo_banner` | `true` | The once-a-day banner in interactive terminals. |
 

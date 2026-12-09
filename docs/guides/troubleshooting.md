@@ -144,9 +144,16 @@ mesh use: `SET GLOBAL erpl_tunnel_shim_directory = '/var/lib/myapp/shims';` (it
 must exist and be writable; `0700` is best). See
 [where the shim is loaded from](one-mesh-per-process.md#where-the-shim-is-loaded-from).
 
-**`could not create temp file for the mesh shim in '<dir>'`** — the directory named
-by `erpl_tunnel_shim_directory` does not exist or is not writable by the DuckDB
-process. The message ends with the OS reason.
+**`could not use the mesh shim directory '<dir>'`** — the directory named by
+`erpl_tunnel_shim_directory` does not exist, is a symlink, is owned by another
+user, or is writable by group/others without the sticky bit. The message says
+which. Use a real directory owned by the DuckDB user: `chmod 700 <dir>`.
+
+**`could not create temp file for the mesh shim in '<dir>'`** — the directory is
+not writable by the DuckDB process. The message ends with the OS reason.
+
+**`erpl_tunnel_shim_directory must be an absolute path`** — give the full path;
+a relative one would depend on the working directory at activation time.
 
 ## Windows
 

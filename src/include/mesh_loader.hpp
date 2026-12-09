@@ -56,7 +56,13 @@ public:
     //   - a different mesh is already active in this process (single-mesh latch), or
     //   - the shim blob fails to extract / dlopen / resolve.
     // Returns the resolved API (owned by the loader; valid for process lifetime).
-    static const MeshApi &Activate(MeshKind kind);
+    //
+    // `shim_directory` is the activating connection's erpl_tunnel_shim_directory:
+    // where the shim is extracted (empty = /tmp on Unix, the %LOCALAPPDATA% cache
+    // on Windows). Only the first activation in the process extracts anything.
+    // Must be empty or absolute; on Unix it must be private (see
+    // CheckShimDirectoryIsSafe), on Windows the <hash> directory created in it is.
+    static const MeshApi &Activate(MeshKind kind, const std::string &shim_directory);
 
     // The mesh kind currently latched in this process (None if none yet).
     static MeshKind ActiveKind();
@@ -64,18 +70,12 @@ public:
     // True if this build bundled the shim for `kind` (per MESH_BACKEND).
     static bool IsCompiledIn(MeshKind kind);
 
-    // Directory the shim is extracted into (setting erpl_tunnel_shim_directory).
-    // Empty = the platform default (/tmp on Unix, the %LOCALAPPDATA% cache on
-    // Windows). Process-wide, like the shim itself; read at the first Activate().
-    static void SetShimDirectory(const std::string &dir);
-
 private:
     static std::mutex mutex_;
     static MeshKind active_kind_;
     static MeshApi api_;
     static void *handle_;
     static std::string extracted_path_;
-    static std::string shim_directory_;
 };
 
 } // namespace duckdb

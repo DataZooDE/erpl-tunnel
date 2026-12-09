@@ -29,7 +29,14 @@ struct MeshOptions {
     std::string mgmt_url;    // netbird
     std::string state_dir;
     bool ephemeral = false;
+    // erpl_tunnel_shim_directory of the connection that built this backend; used if
+    // this backend is what first activates the mesh in the process.
+    std::string shim_directory;
 };
+
+// The connection's erpl_tunnel_shim_directory ("" if unset). Read at activation
+// time from the ClientContext, so SESSION/GLOBAL scope is respected.
+std::string ShimDirectorySetting(ClientContext &context);
 
 // Parse a mesh backend string ('tailscale'|'netbird') to a MeshKind, or None.
 MeshKind ParseMeshKind(const std::string &backend);

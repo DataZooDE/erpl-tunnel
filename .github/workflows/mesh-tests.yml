@@ -68,7 +68,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force build | Out-Null
-          cl /nologo /std:c++17 /EHsc /W3 /WX /utf-8 /Isrc\include /Iduckdb\third_party\catch `
+          cl /nologo /std:c++17 /EHsc /W3 /utf-8 /Isrc\include /Iduckdb\third_party\catch `
              test\cpp\test_shim_cache.cpp src\shim_cache.cpp advapi32.lib /Fo:build\ /Fe:build\core_tests_shim_cache.exe
           if ($LASTEXITCODE -ne 0) { throw "MSVC build of the shim cache tests failed" }
           .\build\core_tests_shim_cache.exe

@@ -155,12 +155,6 @@ MeshKind MeshLoader::active_kind_ = MeshKind::None;
 MeshApi MeshLoader::api_ = {};
 void *MeshLoader::handle_ = nullptr;
 std::string MeshLoader::extracted_path_;
-std::string MeshLoader::shim_directory_;
-
-void MeshLoader::SetShimDirectory(const std::string &dir) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    shim_directory_ = dir;
-}
 
 const char *MeshKindName(MeshKind kind) {
     switch (kind) {
@@ -225,8 +219,19 @@ using NativePath = std::wstring;
 using NativePath = std::string;
 #endif
 
+#if !defined(_WIN32)
+// Same file (device + inode) as the open descriptor?
+bool SameFile(const struct stat &a, int fd) {
+    struct stat b {};
+    return fstat(fd, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+}
+#endif
+
 // A shim file ready to load. Its bytes were compared with the embedded blob and it
 // is still open, so what gets loaded is the file that was verified (see LoadShim).
+// Owns that handle: whichever way activation ends (loaded, a load error, a missing
+// symbol, a kind mismatch), the destructor closes it and, on Unix, unlinks the
+// extracted file if the path still names it. Windows keeps the cache file.
 struct PlacedShim {
     NativePath path;
 #if defined(_WIN32)
@@ -234,6 +239,38 @@ struct PlacedShim {
 #else
     int fd = -1; // the descriptor the bytes were written and verified through
 #endif
+
+    PlacedShim() = default;
+    PlacedShim(const PlacedShim &) = delete;
+    PlacedShim &operator=(const PlacedShim &) = delete;
+    PlacedShim(PlacedShim &&other) noexcept : path(std::move(other.path)) {
+#if defined(_WIN32)
+        file = std::move(other.file);
+        other.file.handle = INVALID_HANDLE_VALUE;
+#else
+        fd = other.fd;
+        other.fd = -1;
+#endif
+    }
+    PlacedShim &operator=(PlacedShim &&) = delete;
+    ~PlacedShim() { Release(); }
+
+    void Release() noexcept {
+#if defined(_WIN32)
+        erpl_tunnel::CloseVerifiedShim(file);
+#else
+        if (fd < 0) {
+            return;
+        }
+        // Unlink the extracted path, but only if it still names our file.
+        struct stat st {};
+        if (lstat(path.c_str(), &st) == 0 && SameFile(st, fd)) {
+            ::remove(path.c_str());
+        }
+        close(fd);
+        fd = -1;
+#endif
+    }
 };
 
 // Put the embedded blob somewhere the OS loader can load it from. Unix uses a
@@ -265,10 +302,13 @@ PlacedShim ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len, c
             throw IOException("Tunnel: could not use the mesh shim directory '" + shim_dir +
                               "': " + Win32ErrorMessage(e));
         }
-        dir = root + (root.back() == L'\\' ? L"" : L"\\") + BlobHashHex(blob, len);
-        if (!CreateDirectoryW(dir.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
-            throw IOException("Tunnel: could not create the mesh shim cache directory '" + ToUtf8(dir) +
-                              "' in '" + shim_dir + "': " + Win32ErrorMessage(GetLastError()));
+        // The root may be shared (ProgramData, say): the <hash> directory below it
+        // is made private to this user, SYSTEM and Administrators, so nobody else
+        // can plant files that we would then have to fail on.
+        try {
+            dir = FromUtf8(erpl_tunnel::MakePrivateShimSubdirectory(ToUtf8(root), ToUtf8(BlobHashHex(blob, len))));
+        } catch (const erpl_tunnel::ShimFileError &e) {
+            throw IOException(e.what());
         }
     }
     // Never trust what is already there: the directory may have been created, or
@@ -285,6 +325,15 @@ PlacedShim ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len, c
     placed.path = FromUtf8(placed.file.path);
     return placed;
 #else
+    // A configured directory is where the library is loaded from (macOS: by path),
+    // so nobody else may be able to swap files in it. /tmp is sticky.
+    if (!shim_dir.empty()) {
+        try {
+            erpl_tunnel::CheckShimDirectoryIsSafe(shim_dir);
+        } catch (const erpl_tunnel::ShimFileError &e) {
+            throw IOException(e.what());
+        }
+    }
     std::string dir = shim_dir.empty() ? std::string("/tmp") : shim_dir;
     while (dir.size() > 1 && dir.back() == '/') {
         dir.pop_back();
@@ -292,14 +341,16 @@ PlacedShim ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len, c
     const std::string pattern = (dir == "/" ? std::string() : dir) + "/erpl_tunnel_meshXXXXXX";
     std::vector<char> tmpl(pattern.begin(), pattern.end());
     tmpl.push_back('\0');
-    int fd = mkstemp(tmpl.data());
+    // O_CLOEXEC atomically: a concurrent fork+exec must not inherit a writable
+    // descriptor to the not-yet-verified shim.
+    int fd = mkostemp(tmpl.data(), O_CLOEXEC);
     if (fd < 0) {
         const int e = errno;
         throw IOException("Tunnel: could not create temp file for the mesh shim in '" + dir +
                           "': " + std::strerror(e));
     }
-    const std::string path(tmpl.data());
-    fcntl(fd, F_SETFD, FD_CLOEXEC);
+    placed.path = tmpl.data();
+    placed.fd = fd; // from here on the destructor unlinks and closes it on any error
     // Restrictive perms: only this user may read/execute the extracted library (NFR-5).
     fchmod(fd, 0700);
     uint64_t written = 0;
@@ -310,41 +361,19 @@ PlacedShim ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len, c
         }
         if (n <= 0) {
             const int e = n < 0 ? errno : EIO;
-            close(fd);
-            ::remove(path.c_str());
-            throw IOException("Tunnel: could not write the mesh shim to '" + path + "': " + std::strerror(e));
+            throw IOException("Tunnel: could not write the mesh shim to '" + placed.path + "': " + std::strerror(e));
         }
         written += static_cast<uint64_t>(n);
     }
     // Read it back through the same descriptor: what is on disk is the embedded shim.
     if (!erpl_tunnel::ShimHandleMatchesBlob(fd, blob, len)) {
-        close(fd);
-        ::remove(path.c_str());
-        throw IOException("Tunnel: the mesh shim written to '" + path +
+        throw IOException("Tunnel: the mesh shim written to '" + placed.path +
                           "' does not read back as the embedded shim; refusing to load it.");
     }
     (void)kind;
-    placed.path = path;
-    placed.fd = fd;
     return placed;
 #endif
 }
-
-#if !defined(_WIN32)
-// Same file (device + inode) as the open descriptor?
-bool SameFile(const struct stat &a, int fd) {
-    struct stat b {};
-    return fstat(fd, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
-}
-
-// Unlink the extracted path, but only if it still names our file.
-void RemoveIfOurs(const PlacedShim &placed) {
-    struct stat st {};
-    if (lstat(placed.path.c_str(), &st) == 0 && SameFile(st, placed.fd)) {
-        ::remove(placed.path.c_str());
-    }
-}
-#endif
 
 void *LoadShim(PlacedShim &placed, MeshKind kind) {
 #if defined(_WIN32)
@@ -363,7 +392,6 @@ void *LoadShim(PlacedShim &placed, MeshKind kind) {
         }
         if (n == 0 || n >= buf.size()) {
             const DWORD e = GetLastError();
-            erpl_tunnel::CloseVerifiedShim(placed.file);
             throw IOException("Tunnel: could not resolve the mesh shim path '" + ToUtf8(placed.path) +
                               "': " + Win32ErrorMessage(e));
         }
@@ -414,8 +442,6 @@ void *LoadShim(PlacedShim &placed, MeshKind kind) {
     if (load_name.empty()) {
         struct stat st {};
         if (lstat(placed.path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || !SameFile(st, placed.fd)) {
-            close(placed.fd);
-            placed.fd = -1;
             throw IOException("Tunnel: the extracted " + std::string(MeshKindName(kind)) + " shim '" +
                               placed.path + "' was replaced before it could be loaded; refusing to load it.");
         }
@@ -426,9 +452,6 @@ void *LoadShim(PlacedShim &placed, MeshKind kind) {
         // Note: dlerror() clears the error, so it must be read exactly once.
         const char *derr = dlerror();
         std::string err = derr ? derr : "unknown";
-        RemoveIfOurs(placed);
-        close(placed.fd);
-        placed.fd = -1;
         throw IOException("Tunnel: failed to load the " + std::string(MeshKindName(kind)) +
                           " shim from '" + placed.path + "': " + err);
     }
@@ -451,22 +474,9 @@ void *ResolveSymbol(void *handle, const char *name) {
     return sym;
 }
 
-// Unix unlinks the extracted file once it is mapped (if the path still names it)
-// and closes the descriptor. Windows cannot delete a loaded DLL, and the cache
-// entry is intentionally kept for reuse (and re-verified on every load).
-void AfterLoad(PlacedShim &placed) {
-#if defined(_WIN32)
-    (void)placed;
-#else
-    RemoveIfOurs(placed);
-    close(placed.fd);
-    placed.fd = -1;
-#endif
-}
-
 } // namespace
 
-const MeshApi &MeshLoader::Activate(MeshKind kind) {
+const MeshApi &MeshLoader::Activate(MeshKind kind, const std::string &shim_directory) {
 #if !defined(__linux__) && !defined(__APPLE__) && !defined(_WIN32)
     throw NotImplementedException("Tunnel: mesh backends are not supported on this platform.");
 #else
@@ -493,6 +503,12 @@ const MeshApi &MeshLoader::Activate(MeshKind kind) {
 
     // First activation: extract the embedded blob (in erpl_tunnel_shim_directory
     // if set), verify the file's bytes against it, and load exactly that file.
+    // The SET callback already refuses relative paths; this also covers a value
+    // that reached the setting some other way.
+    if (!erpl_tunnel::IsAbsoluteShimDirectory(shim_directory)) {
+        throw InvalidInputException("Tunnel: erpl_tunnel_shim_directory must be an absolute path (got '" +
+                                    shim_directory + "').");
+    }
     const unsigned char *blob = nullptr;
     uint64_t blob_len = 0;
     GetBlob(kind, blob, blob_len);
@@ -500,7 +516,7 @@ const MeshApi &MeshLoader::Activate(MeshKind kind) {
         throw InternalException("Tunnel: mesh shim blob missing for " + std::string(MeshKindName(kind)));
     }
 
-    PlacedShim placed = ExtractShim(kind, blob, blob_len, shim_directory_);
+    PlacedShim placed = ExtractShim(kind, blob, blob_len, shim_directory);
     void *h = LoadShim(placed, kind);
 
     // Resolve the C ABI (mesh_shim.h). Any missing symbol is a build error.
@@ -538,7 +554,7 @@ const MeshApi &MeshLoader::Activate(MeshKind kind) {
     active_kind_ = kind;
     // Unix unlinks the extracted file now that it is mapped; Windows keeps the
     // cache entry (a loaded DLL cannot be deleted, and it is reused next time).
-    AfterLoad(placed);
+    placed.Release();
     return api_;
 #endif
 }

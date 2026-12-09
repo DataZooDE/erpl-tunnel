@@ -77,19 +77,24 @@ The shim is embedded in the extension and written out only on first activation.
   `dlopen`), on Windows as `<dir>\<hash>\ts_shim.dll` in place of the
   `%LOCALAPPDATA%` cache. Use it when `/tmp` is mounted `noexec`, or when an
   application embedding DuckDB wants the shim inside its own state directory.
-  The directory must already exist, be writable by the process, and sit on a
-  filesystem that allows executable mappings (not `noexec`); a private `0700`
-  directory is the right choice. The value is read when the shim is extracted —
-  the first mesh activation in the process — so set it before then (a host can
-  set it and then `SET lock_configuration = true`). Empty (the default) keeps the
-  locations above.
+  The path must be absolute (a relative one is rejected when it is set). The
+  directory must already exist, be writable by the process, and sit on a
+  filesystem that allows executable mappings (not `noexec`). On Linux and macOS
+  it must also be a real directory (not a symlink), owned by the DuckDB user or
+  root, and not writable by group or others unless the sticky bit is set (as on
+  `/tmp`) — otherwise activation fails naming it; a private `0700` directory is
+  the right choice. On Windows the `<hash>` directory created inside it gets its
+  own protected ACL (you, SYSTEM, Administrators), whatever the root allows. The
+  value is read from the connection that activates the first mesh, when it does —
+  so set it before then (a host can `SET GLOBAL` it and then
+  `SET lock_configuration = true`). Empty (the default) keeps the locations above.
 - **What is loaded is verified** — the shim file's bytes are compared with the
   copy embedded in the extension right before it is loaded, on every platform.
   On Linux the file is then loaded through the descriptor it was written and
   verified through (`/proc/self/fd/N`), so renaming another file into its place
   changes nothing; on macOS (no `/proc`) the path must still name the verified
-  file, which leaves a short window between that check and `dlopen` — another
-  reason to use a private `0700` directory. On Windows a cached
+  file, which leaves a short window between that check and `dlopen`; the
+  directory checks above make sure nobody else can use it. On Windows a cached
   `ts_shim.dll` is reused only if its bytes match; a mismatching file (say, one
   planted by another user in a shared directory) is replaced atomically (temp
   file in the same directory, verified, renamed over), and if it cannot be

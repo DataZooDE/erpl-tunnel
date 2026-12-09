@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -333,20 +334,23 @@ TEST_CASE("a missing shim directory or a file in its place is refused, naming it
 
 TEST_CASE("a shim directory owned by another user is refused") {
     // Needs a directory owned by neither us nor root. As non-root we cannot
-    // create one; /proc/1 style trees belong to root. Use any existing directory
-    // owned by someone else if the system has one, otherwise skip.
+    // create one, so use an existing one of a system/service user (these exist on
+    // practically every distribution and on macOS), otherwise skip.
     if (geteuid() == 0) {
         WARN("running as root: cannot exercise a foreign owner without a second user; skipping");
         return;
     }
-    const char *candidates[] = {"/var/lib/nobody", "/nonexistent", "/var/empty", "/run/user"};
-    for (const char *c : candidates) {
-        struct stat st {};
-        if (lstat(c, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid != geteuid() && st.st_uid != 0) {
-            std::string msg;
-            CHECK_FALSE(SafeDirAccepted(c, &msg));
-            CHECK_THAT(msg, Catch::Contains("owned"));
-            return;
+    for (const char *parent : {"/var/lib", "/var/cache", "/var/spool", "/var/db", "/var/log", "/home", "/Users"}) {
+        std::error_code ec;
+        for (fs::directory_iterator it(parent, ec), end; !ec && it != end; it.increment(ec)) {
+            struct stat st {};
+            const std::string c = it->path().string();
+            if (lstat(c.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid != geteuid() && st.st_uid != 0) {
+                std::string msg;
+                CHECK_FALSE(SafeDirAccepted(c, &msg));
+                CHECK_THAT(msg, Catch::Contains("owned by uid"));
+                return;
+            }
         }
     }
     WARN("no directory owned by another non-root user found; skipping");
@@ -437,12 +441,11 @@ TEST_CASE("an existing hash directory of ours with an inherited DACL is locked d
 TEST_CASE("a reparse point in place of the hash directory is refused") {
     TempDir d;
     fs::create_directory(d.path / "target");
-    std::error_code ec;
-    fs::create_directory_symlink(d.path / "target", d.path / "aaaaaaaaaaaaaaaa", ec);
-    if (ec) {
-        WARN("cannot create a directory symlink here (needs developer mode or privilege); skipping");
-        return;
-    }
+    // A junction needs no privilege (a directory symlink would).
+    const std::string cmd = "cmd /c mklink /J \"" + (d.path / "aaaaaaaaaaaaaaaa").string() + "\" \"" +
+                            (d.path / "target").string() + "\" >nul";
+    REQUIRE(std::system(cmd.c_str()) == 0);
+    REQUIRE(fs::exists(d.path / "aaaaaaaaaaaaaaaa"));
     bool threw = false;
     try {
         MakePrivateShimSubdirectory(d.path.string(), "aaaaaaaaaaaaaaaa");

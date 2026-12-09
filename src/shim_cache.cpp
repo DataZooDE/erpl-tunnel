@@ -1,8 +1,9 @@
 #include "shim_cache.hpp"
 
-#include <atomic>
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
+#include <random>
 #include <vector>
 
 #if defined(_WIN32)
@@ -10,6 +11,11 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <aclapi.h>
+#include <sddl.h>
+#if defined(_MSC_VER)
+#pragma comment(lib, "advapi32.lib")
+#endif
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -22,7 +28,17 @@ namespace {
 
 constexpr size_t kChunk = 1u << 20;
 
-std::atomic<unsigned> g_tmp_counter{0};
+// 64 random bits as hex, for temp-file names next to the cache file. Names are
+// created exclusively and a taken one is skipped, so this only has to make them
+// unguessable, which std::random_device does on every supported platform
+// (getrandom / arc4random / RtlGenRandom underneath).
+std::string RandomSuffix() {
+    std::random_device rd;
+    const uint64_t v = (static_cast<uint64_t>(rd()) << 32) ^ static_cast<uint64_t>(rd());
+    char buf[17];
+    std::snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(v));
+    return buf;
+}
 
 #if defined(_WIN32)
 
@@ -136,14 +152,16 @@ bool ReadAt0(Handle h, std::vector<unsigned char> &buf, const unsigned char *blo
     return ReadFile(h, &extra, 1, &got, nullptr) && got == 0;
 }
 
-// Write the blob to a new file (fails if it exists), verify it through the same
-// handle, and close it.
-bool WriteNew(const std::string &path, const unsigned char *blob, uint64_t len, std::string &why) {
+// Write the blob to a new file (fails if it exists, setting `exists`), verify it
+// through the same handle, and close it.
+bool WriteNew(const std::string &path, const unsigned char *blob, uint64_t len, std::string &why, bool &exists) {
     const std::wstring w = FromUtf8(path);
     Handle h = CreateFileW(w.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_NEW,
                            FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
-        why = LastErrorText();
+        const DWORD e = GetLastError();
+        exists = (e == ERROR_FILE_EXISTS || e == ERROR_ALREADY_EXISTS);
+        why = ErrorText(e);
         return false;
     }
     uint64_t written = 0;
@@ -180,10 +198,6 @@ bool ReplaceWith(const std::string &tmp, const std::string &path, std::string &w
 
 void RemoveFile(const std::string &path) {
     DeleteFileW(FromUtf8(path).c_str());
-}
-
-std::string ProcessId() {
-    return std::to_string(GetCurrentProcessId());
 }
 
 #else // POSIX
@@ -241,10 +255,12 @@ bool ReadAt0(Handle fd, std::vector<unsigned char> &buf, const unsigned char *bl
     return pread(fd, &extra, 1, static_cast<off_t>(len)) == 0;
 }
 
-bool WriteNew(const std::string &path, const unsigned char *blob, uint64_t len, std::string &why) {
+bool WriteNew(const std::string &path, const unsigned char *blob, uint64_t len, std::string &why, bool &exists) {
     const int fd = open(path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0700);
     if (fd < 0) {
-        why = std::strerror(errno);
+        const int e = errno;
+        exists = (e == EEXIST);
+        why = std::strerror(e);
         return false;
     }
     uint64_t written = 0;
@@ -283,10 +299,6 @@ void RemoveFile(const std::string &path) {
     unlink(path.c_str());
 }
 
-std::string ProcessId() {
-    return std::to_string(static_cast<long>(getpid()));
-}
-
 #endif
 
 } // namespace
@@ -309,8 +321,14 @@ VerifiedShimFile PlaceVerifiedShim(const std::string &dir, const std::string &fi
 
     // Bounded: a concurrent process placing the same (correct) file can make our
     // rename fail once; a file someone keeps wrong and locked must not loop forever.
-    std::string why = "it could not be verified";
-    for (int attempt = 0; attempt < 3; attempt++) {
+    // Every replace is followed by another open + verify, including the last one.
+    constexpr int kReplaceAttempts = 3;
+    // A temp name someone else already created is skipped for a fresh random one.
+    constexpr int kTempNameAttempts = 16;
+    std::string state = "it could not be verified"; // what is wrong with the file at `path`
+    std::string replace_error;                       // why the last replace failed, if it did
+    bool ever_missing = false;
+    for (int attempt = 0;; attempt++) {
         bool not_found = false;
         std::string open_why;
         const Handle h = OpenExisting(path, open_why, not_found);
@@ -323,36 +341,218 @@ VerifiedShimFile PlaceVerifiedShim(const std::string &dir, const std::string &fi
                 return out;
             }
             CloseH(h);
-            why = "its content does not match the shim embedded in this extension build";
-        } else if (!not_found) {
-            why = open_why;
+            state = "its content does not match the shim embedded in this extension build";
+        } else if (not_found) {
+            ever_missing = true;
+            state = "it does not exist";
+        } else {
+            state = open_why;
+        }
+        if (attempt == kReplaceAttempts) {
+            break;
         }
 
         // Missing or wrong: write a fresh copy next to it, verify it, rename it over.
-        const std::string tmp = path + ".tmp." + ProcessId() + "." + std::to_string(g_tmp_counter++);
+        std::string tmp;
         std::string write_why;
-        if (!WriteNew(tmp, blob, len, write_why)) {
+        bool written = false;
+        for (int n = 0; n < kTempNameAttempts && !written; n++) {
+            tmp = path + ".tmp." + RandomSuffix();
+            bool exists = false;
+            written = WriteNew(tmp, blob, len, write_why, exists);
+            if (!written && !exists) {
+                break;
+            }
+        }
+        if (!written) {
             throw ShimFileError("Tunnel: the mesh shim '" + path + "' " +
                                 (not_found ? std::string("could not be written")
-                                           : "is not usable (" + why + ") and could not be replaced") +
+                                           : "is not usable (" + state + ") and could not be replaced") +
                                 ": " + write_why);
         }
         std::string replace_why;
-        if (!ReplaceWith(tmp, path, replace_why)) {
+        if (ReplaceWith(tmp, path, replace_why)) {
+            replace_error.clear();
+        } else {
             RemoveFile(tmp);
             // Another process may hold a correct copy open (it is loading it); the
             // next round re-verifies whatever is there now.
-            why = (not_found ? std::string("it could not be placed")
-                             : "it is not usable (" + why + ") and could not be replaced") +
-                  ": " + replace_why;
+            replace_error = replace_why;
         }
     }
-    throw ShimFileError("Tunnel: refusing to load the mesh shim '" + path + "': " + why);
+    std::string msg = "Tunnel: refusing to load the mesh shim '" + path + "': " + state;
+    if (!replace_error.empty()) {
+        msg += "; it could not be " + std::string(ever_missing ? "placed" : "replaced") + ": " + replace_error;
+    }
+    throw ShimFileError(msg);
 }
 
 void CloseVerifiedShim(VerifiedShimFile &file) {
     CloseH(file.handle);
     file.handle = kInvalid;
 }
+
+#if !defined(_WIN32)
+
+void CheckShimDirectoryIsSafe(const std::string &dir) {
+    auto fail = [&](const std::string &why) {
+        throw ShimFileError("Tunnel: could not use the mesh shim directory '" + dir +
+                            "' (setting erpl_tunnel_shim_directory): " + why);
+    };
+    // "dir/" would make the kernel follow a symlink despite O_NOFOLLOW.
+    std::string path = dir;
+    while (path.size() > 1 && path.back() == '/') {
+        path.pop_back();
+    }
+    const int fd = open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+        const int e = errno;
+        struct stat lst {};
+        if (lstat(path.c_str(), &lst) == 0 && S_ISLNK(lst.st_mode)) {
+            fail("it is a symbolic link; set the real directory instead");
+        }
+        if (e == ENOTDIR) {
+            fail("it is not a directory");
+        }
+        fail(std::strerror(e));
+    }
+    struct stat st {};
+    const bool ok = fstat(fd, &st) == 0;
+    const int e = errno;
+    close(fd);
+    if (!ok) {
+        fail(std::strerror(e));
+    }
+    if (st.st_uid != geteuid() && st.st_uid != 0) {
+        fail("it is owned by uid " + std::to_string(static_cast<long>(st.st_uid)) +
+             ", not by this process's user (uid " + std::to_string(static_cast<long>(geteuid())) +
+             ") or root");
+    }
+    if ((st.st_mode & (S_IWGRP | S_IWOTH)) != 0 && (st.st_mode & S_ISVTX) == 0) {
+        fail("it is group- or world-writable without the sticky bit, so another user could replace the "
+             "shim between its check and loading; make it private (chmod 700)");
+    }
+}
+
+#else
+
+namespace {
+
+std::wstring SidToString(PSID sid) {
+    LPWSTR s = nullptr;
+    if (!ConvertSidToStringSidW(sid, &s)) {
+        return {};
+    }
+    std::wstring out(s);
+    LocalFree(s);
+    return out;
+}
+
+std::wstring CurrentUserSid(std::string &why) {
+    HANDLE tok = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) {
+        why = LastErrorText();
+        return {};
+    }
+    DWORD n = 0;
+    GetTokenInformation(tok, TokenUser, nullptr, 0, &n);
+    std::vector<unsigned char> buf(n == 0 ? 1 : n);
+    std::wstring sid;
+    if (GetTokenInformation(tok, TokenUser, buf.data(), n, &n)) {
+        sid = SidToString(reinterpret_cast<TOKEN_USER *>(buf.data())->User.Sid);
+    }
+    if (sid.empty()) {
+        why = LastErrorText();
+    }
+    CloseHandle(tok);
+    return sid;
+}
+
+} // namespace
+
+std::string MakePrivateShimSubdirectory(const std::string &root, const std::string &name) {
+    std::string base = root;
+    while (base.size() > 3 && (base.back() == '/' || base.back() == '\\')) {
+        base.pop_back();
+    }
+    const std::string dir = base + ((base.back() == '/' || base.back() == '\\') ? "" : "\\") + name;
+    auto fail = [&](const std::string &why) {
+        throw ShimFileError("Tunnel: could not prepare the mesh shim cache directory '" + dir + "' in '" + root +
+                            "' (setting erpl_tunnel_shim_directory): " + why);
+    };
+
+    std::string why;
+    const std::wstring user = CurrentUserSid(why);
+    if (user.empty()) {
+        fail("could not determine the current user: " + why);
+    }
+    // Full control for this user, SYSTEM and Administrators; nothing inherited from
+    // the root (P = protected); inherited by the files placed inside (OICI).
+    const std::wstring sddl = L"D:P(A;OICI;FA;;;" + user + L")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sd, nullptr)) {
+        fail("could not build its access control list: " + LastErrorText());
+    }
+    struct SdGuard {
+        PSECURITY_DESCRIPTOR sd;
+        ~SdGuard() { LocalFree(sd); }
+    } sd_guard {sd};
+
+    const std::wstring wdir = FromUtf8(dir);
+    SECURITY_ATTRIBUTES sa {sizeof(sa), sd, FALSE};
+    if (CreateDirectoryW(wdir.c_str(), &sa)) {
+        return dir;
+    }
+    const DWORD create_err = GetLastError();
+    if (create_err != ERROR_ALREADY_EXISTS) {
+        fail(ErrorText(create_err));
+    }
+
+    // It already exists: adopt it only if it is a plain directory that this user
+    // (or SYSTEM/Administrators) owns, then give it the same protected DACL.
+    // FILE_FLAG_OPEN_REPARSE_POINT: a junction or symlink is opened as itself.
+    HANDLE h = CreateFileW(wdir.c_str(), READ_CONTROL | WRITE_DAC, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        fail("it exists but cannot be secured: " + LastErrorText());
+    }
+    struct HandleGuard {
+        HANDLE h;
+        ~HandleGuard() { CloseHandle(h); }
+    } h_guard {h};
+    BY_HANDLE_FILE_INFORMATION info {};
+    if (!GetFileInformationByHandle(h, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+        (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        fail("it is not a plain directory (a file, junction or symbolic link is in its place)");
+    }
+    PSID owner = nullptr;
+    PSECURITY_DESCRIPTOR owner_sd = nullptr;
+    const DWORD rc = GetSecurityInfo(h, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr, nullptr,
+                                     nullptr, &owner_sd);
+    if (rc != ERROR_SUCCESS) {
+        fail("could not read its owner: " + ErrorText(rc));
+    }
+    const std::wstring owner_sid = SidToString(owner);
+    LocalFree(owner_sd);
+    if (owner_sid != user && owner_sid != L"S-1-5-18" && owner_sid != L"S-1-5-32-544") {
+        fail("it is owned by " + ToUtf8(owner_sid) + ", not by this user (" + ToUtf8(user) +
+             "), SYSTEM or Administrators");
+    }
+    BOOL present = FALSE;
+    BOOL defaulted = FALSE;
+    PACL dacl = nullptr;
+    if (!GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted) || !present) {
+        fail("could not build its access control list: " + LastErrorText());
+    }
+    const DWORD set_rc = SetSecurityInfo(h, SE_FILE_OBJECT,
+                                         DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr,
+                                         nullptr, dacl, nullptr);
+    if (set_rc != ERROR_SUCCESS) {
+        fail("could not restrict its access control list: " + ErrorText(set_rc));
+    }
+    return dir;
+}
+
+#endif
 
 } // namespace erpl_tunnel
