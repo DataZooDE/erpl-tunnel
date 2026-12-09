@@ -27,3 +27,26 @@ query I
 SELECT current_setting('erpl_tunnel_shim_directory');
 ----
 (empty)
+
+# Relative paths are rejected when set: they would be resolved against whatever
+# the working directory is at the first mesh activation. The error quotes the value.
+statement error
+SET GLOBAL erpl_tunnel_shim_directory = 'relative/shims';
+----
+erpl_tunnel_shim_directory must be an absolute path (got 'relative/shims')
+
+statement error
+SET GLOBAL erpl_tunnel_shim_directory = './shims';
+----
+must be an absolute path
+
+statement error
+SET SESSION erpl_tunnel_shim_directory = 'shims';
+----
+must be an absolute path
+
+# The rejected values did not stick.
+query I
+SELECT current_setting('erpl_tunnel_shim_directory');
+----
+(empty)

@@ -18,14 +18,27 @@ SET GLOBAL erpl_tunnel_shim_directory = '/nonexistent/erpl-tunnel-shim-dir';
 statement error
 PRAGMA tunnel_mesh_activate('tailscale');
 ----
-in '/nonexistent/erpl-tunnel-shim-dir'
+mesh shim directory '/nonexistent/erpl-tunnel-shim-dir'
 
 # A fresh writable directory: the shim is extracted there and loads -- also in a
 # locked-down host (erpl-gateway): the directory is set first, then external access
 # is disabled and the configuration locked, and only then is the mesh activated.
 # The shim is the extension's own embedded code, so this must keep working.
+# (The test directory is relative to the runner's working directory; the setting
+# takes absolute paths only.)
 statement ok
-SET GLOBAL erpl_tunnel_shim_directory = '__TEST_DIR__';
+SET GLOBAL erpl_tunnel_shim_directory = '__WORKING_DIRECTORY__/__TEST_DIR__';
+
+# The setting is read from the activating connection. A SESSION value on another
+# connection must not leak into this one (it used to: the SET callback wrote a
+# process-wide static, so the last SET of any scope on any connection won).
+statement ok con_other
+SET SESSION erpl_tunnel_shim_directory = '/nonexistent/other-connection-session';
+
+query I con_other
+SELECT current_setting('erpl_tunnel_shim_directory');
+----
+/nonexistent/other-connection-session
 
 statement ok
 SET GLOBAL enable_external_access = false;

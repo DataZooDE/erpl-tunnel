@@ -11,17 +11,30 @@ on:
     paths:
       - 'shim/**'
       - 'src/mesh_*'
+      - 'src/shim_cache.cpp'
+      - 'src/include/mesh_*'
+      - 'src/include/shim_cache.hpp'
+      - 'src/tunnel_extension.cpp'
       - 'cmake/**'
+      - 'test/cpp/**'
       - 'test/integration/**'
+      - 'test/sql/tunnel_shim_directory*'
       - 'Makefile'
       - '.github/workflows/mesh-tests.yml'
   pull_request:
     paths:
       - 'shim/**'
       - 'src/mesh_*'
+      - 'src/shim_cache.cpp'
+      - 'src/include/mesh_*'
+      - 'src/include/shim_cache.hpp'
+      - 'src/tunnel_extension.cpp'
       - 'cmake/**'
+      - 'test/cpp/**'
       - 'test/integration/**'
+      - 'test/sql/tunnel_shim_directory*'
       - 'Makefile'
+      - '.github/workflows/mesh-tests.yml'
   workflow_dispatch:
 
 concurrency:
@@ -38,6 +51,28 @@ jobs:
         with: { submodules: recursive }
       - name: Compile and run the DuckDB-free Catch2 core tests
         run: make core_tests
+
+  # The Win32 half of the verified shim cache (src/shim_cache.cpp) is what the
+  # shipped Windows build runs: share modes, reparse points, MoveFileExW replace,
+  # the locked planted file, the protected <hash> DACL. Compile it with MSVC, the
+  # compiler the extension itself is built with, and run its Catch2 tests.
+  core-tests-windows:
+    name: Pure C++ unit tests, Win32 shim cache (MSVC)
+    timeout-minutes: 15
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build test_shim_cache.cpp with MSVC and run it
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          cl /nologo /std:c++17 /EHsc /W3 /WX /utf-8 /Isrc\include /Iduckdb\third_party\catch `
+             test\cpp\test_shim_cache.cpp src\shim_cache.cpp advapi32.lib /Fo:build\ /Fe:build\core_tests_shim_cache.exe
+          if ($LASTEXITCODE -ne 0) { throw "MSVC build of the shim cache tests failed" }
+          .\build\core_tests_shim_cache.exe
+          if ($LASTEXITCODE -ne 0) { throw "shim cache tests failed" }
 
   # The cheapest signal in the whole mesh suite, and the only one that covers the
   # platform-specific stream-pair logic directly. shim/meshpair has no cgo, no mesh
@@ -404,6 +439,65 @@ jobs:
           # deliberately provoke, and the pwsh wrapper propagates $LASTEXITCODE. Every
           # assertion above passed, so say so explicitly.
           exit 0
+      - name: A planted wrong ts_shim.dll is replaced, or refused if locked
+        shell: pwsh
+        run: |
+          # The cached shim is reused across processes, so whatever sits at
+          # <dir>\<hash>\ts_shim.dll must be verified byte for byte before loading.
+          $ext = (Get-ChildItem -Recurse -Filter erpl_tunnel.duckdb_extension build/release |
+                  Select-Object -First 1).FullName -replace '\\','/'
+          $duckdb = "build/release/duckdb.exe"
+          $root = Join-Path $env:RUNNER_TEMP 'erpl-shimdir'
+          Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $root | Out-Null
+          $pre = "LOAD '$ext'; SET GLOBAL erpl_tunnel_shim_directory = '$($root -replace '\\','/')';"
+          function Activate {
+            $out = "$pre PRAGMA tunnel_mesh_activate('tailscale');" | & $duckdb -unsigned 2>&1 | Out-String
+            return @{ rc = $LASTEXITCODE; out = $out }
+          }
+
+          # 1. fresh directory: written, loaded
+          $r = Activate
+          if ($r.rc -ne 0 -or $r.out -notmatch 'Tailscale') { throw "first activation failed: $($r.out)" }
+          $dll = Get-ChildItem -Recurse -Filter ts_shim.dll $root | Select-Object -First 1
+          if (-not $dll) { throw "no ts_shim.dll under $root" }
+          $good = (Get-FileHash $dll.FullName -Algorithm SHA256).Hash
+
+          # 2. the <hash> directory is owner/SYSTEM/Administrators only, not inherited
+          $acl = Get-Acl $dll.DirectoryName
+          if (-not $acl.AreAccessRulesProtected) { throw "the shim hash directory inherits its root's ACL" }
+          $who = $acl.Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique
+          $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          $want = @($me, 'S-1-5-18', 'S-1-5-32-544') | Sort-Object -Unique
+          if (Compare-Object $who $want) { throw "unexpected ACEs on the hash directory: $($who -join ', ')" }
+
+          # 3. same-size planted file with one byte flipped: replaced and loaded
+          $b = [IO.File]::ReadAllBytes($dll.FullName)
+          $i = [int]($b.Length / 2); $b[$i] = $b[$i] -bxor 0xFF
+          [IO.File]::WriteAllBytes($dll.FullName, $b)
+          $bad = (Get-FileHash $dll.FullName -Algorithm SHA256).Hash
+          $r = Activate
+          $now = (Get-FileHash $dll.FullName -Algorithm SHA256).Hash
+          if ($r.rc -ne 0 -or $now -ne $good -or $bad -eq $good) { throw "planted file not replaced: rc=$($r.rc) $($r.out)" }
+
+          # 4. the planted file held open exclusively by another process: refused, naming it
+          [IO.File]::WriteAllBytes($dll.FullName, $b)
+          $lock = [IO.File]::Open($dll.FullName, 'Open', 'Read', 'None')
+          try { $r = Activate } finally { $lock.Close() }
+          $now = (Get-FileHash $dll.FullName -Algorithm SHA256).Hash
+          if ($r.rc -eq 0 -or $r.out -notmatch 'ts_shim\.dll' -or $now -ne $bad) { throw "locked planted file was not refused: rc=$($r.rc) $($r.out)" }
+          Write-Host $r.out
+
+          # 5. once the lock is gone it heals
+          $r = Activate
+          $now = (Get-FileHash $dll.FullName -Algorithm SHA256).Hash
+          if ($r.rc -ne 0 -or $now -ne $good) { throw "did not self-heal: rc=$($r.rc) $($r.out)" }
+
+          # 6. relative paths are rejected
+          $out = "LOAD '$ext'; SET GLOBAL erpl_tunnel_shim_directory = 'rel\shims';" | & $duckdb -unsigned 2>&1 | Out-String
+          if ($out -notmatch 'must be an absolute path') { throw "relative shim directory accepted: $out" }
+          Write-Host "PLANTED-SHIM-WINDOWS OK"
+          exit 0
 
   # macOS shipped the mesh backends from the start but nothing ever verified them at
   # runtime there — the distribution matrix only proves it compiles and links. This
@@ -432,6 +526,10 @@ jobs:
         run: make lazy_load_test
       - name: Single-mesh latch proof
         run: make latch_test
+      # macOS has no /proc/self/fd, so the shim is dlopen'ed by path: the directory
+      # checks (no shared non-sticky directory, no symlink) are what keep that safe.
+      - name: Shim directory checks
+        run: make shim_dir_checks_test
 
   mesh-e2e:
     name: Lazy-load, latch & Headscale enrollment
@@ -467,6 +565,7 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           make shim_dir_test
+          make shim_dir_checks_test
           ERPL_TUNNEL_MESH=1 build/debug/test/unittest --test-dir . test/sql/tunnel_shim_directory_mesh.test
 
       - name: Real Tailscale enrollment via Headscale

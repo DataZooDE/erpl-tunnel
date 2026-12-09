@@ -9,6 +9,7 @@
 
 #include "shim_cache.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -22,6 +23,8 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <aclapi.h>
+#include <sddl.h>
 #else
 #include <sys/stat.h>
 #include <unistd.h>
@@ -215,3 +218,238 @@ TEST_CASE("ShimHandleMatchesBlob compares bytes, not just the size") {
     CHECK(ShimHandleMatchesBlob(f.handle, other.data(), other.size()));
     CloseVerifiedShim(f);
 }
+
+// --- erpl_tunnel_shim_directory value -------------------------------------------
+
+TEST_CASE("the shim directory setting must be empty or an absolute path") {
+    CHECK(IsAbsoluteShimDirectory("")); // empty = the platform default
+    CHECK_FALSE(IsAbsoluteShimDirectory("shims"));
+    CHECK_FALSE(IsAbsoluteShimDirectory("./shims"));
+    CHECK_FALSE(IsAbsoluteShimDirectory("../shims"));
+    CHECK_FALSE(IsAbsoluteShimDirectory("~/shims"));
+#if defined(_WIN32)
+    CHECK(IsAbsoluteShimDirectory("C:\\ProgramData\\gw\\shims"));
+    CHECK(IsAbsoluteShimDirectory("c:/ProgramData/gw/shims"));
+    CHECK(IsAbsoluteShimDirectory("\\\\server\\share\\shims"));
+    CHECK_FALSE(IsAbsoluteShimDirectory("C:shims"));     // drive-relative
+    CHECK_FALSE(IsAbsoluteShimDirectory("\\shims"));     // relative to the current drive
+    CHECK_FALSE(IsAbsoluteShimDirectory("/shims"));      // same
+    CHECK_FALSE(IsAbsoluteShimDirectory("C:"));
+#else
+    CHECK(IsAbsoluteShimDirectory("/var/lib/gw/extensions/tunnel"));
+    CHECK(IsAbsoluteShimDirectory("/"));
+    CHECK_FALSE(IsAbsoluteShimDirectory("C:\\shims"));
+#endif
+}
+
+// --- temp names next to the cache file ----------------------------------------
+
+TEST_CASE("pre-created temp names next to the cache file do not stop placement") {
+    // Someone who can create files in the directory squats every name of the old,
+    // predictable scheme <name>.tmp.<pid>.<counter>. Placement must still succeed.
+    TempDir d;
+    const auto blob = MakeBlob(4096, 9);
+#if defined(_WIN32)
+    const std::string pid = std::to_string(GetCurrentProcessId());
+#else
+    const std::string pid = std::to_string(static_cast<long>(getpid()));
+#endif
+    for (int i = 0; i < 1000; i++) {
+        WriteAll(d.path / (kName + ".tmp." + pid + "." + std::to_string(i)), {0x42});
+    }
+    auto planted = blob;
+    planted[17] ^= 0x01;
+    WriteAll(d.path / kName, planted);
+    auto f = Place(d, blob);
+    CHECK(f.rewritten);
+    CHECK(ShimHandleMatchesBlob(f.handle, blob.data(), blob.size()));
+    CloseVerifiedShim(f);
+    CHECK((ReadAll(d.path / kName) == blob));
+    CHECK(Entries(d.path).size() == 1001); // squatters untouched, no temp file of ours left
+}
+
+#if !defined(_WIN32)
+// --- POSIX: is the configured directory safe to load a library from? -----------
+
+namespace {
+bool SafeDirAccepted(const fs::path &p, std::string *message = nullptr) {
+    try {
+        CheckShimDirectoryIsSafe(p.string());
+        return true;
+    } catch (const ShimFileError &e) {
+        if (message) {
+            *message = e.what();
+        }
+        return false;
+    }
+}
+} // namespace
+
+TEST_CASE("a private shim directory (0700, ours) is accepted") {
+    TempDir d;
+    REQUIRE(chmod(d.path.string().c_str(), 0700) == 0);
+    CHECK(SafeDirAccepted(d.path));
+    CHECK(SafeDirAccepted(d.path.string() + "/")); // trailing slash is the same directory
+}
+
+TEST_CASE("a group- or world-writable shim directory without the sticky bit is refused, naming it") {
+    TempDir d;
+    for (mode_t m : {mode_t(0770), mode_t(0777), mode_t(0702)}) {
+        REQUIRE(chmod(d.path.string().c_str(), m) == 0);
+        std::string msg;
+        CHECK_FALSE(SafeDirAccepted(d.path, &msg));
+        CHECK_THAT(msg, Catch::Contains(d.path.string()));
+        CHECK_THAT(msg, Catch::Contains("writable"));
+    }
+}
+
+TEST_CASE("a world-writable shim directory with the sticky bit (like /tmp) is accepted") {
+    TempDir d;
+    REQUIRE(chmod(d.path.string().c_str(), 01777) == 0);
+    CHECK(SafeDirAccepted(d.path));
+    CHECK(SafeDirAccepted("/tmp"));
+}
+
+TEST_CASE("a symlink as the shim directory is refused, not followed") {
+    TempDir d;
+    fs::create_directory(d.path / "real");
+    REQUIRE(chmod((d.path / "real").string().c_str(), 0700) == 0);
+    fs::create_directory_symlink(d.path / "real", d.path / "link");
+    std::string msg;
+    CHECK_FALSE(SafeDirAccepted(d.path / "link", &msg));
+    CHECK_THAT(msg, Catch::Contains((d.path / "link").string()));
+    CHECK_FALSE(SafeDirAccepted((d.path / "link").string() + "/"));
+}
+
+TEST_CASE("a missing shim directory or a file in its place is refused, naming it") {
+    TempDir d;
+    std::string msg;
+    CHECK_FALSE(SafeDirAccepted(d.path / "missing", &msg));
+    CHECK_THAT(msg, Catch::Contains((d.path / "missing").string()));
+    WriteAll(d.path / "file", {1});
+    CHECK_FALSE(SafeDirAccepted(d.path / "file", &msg));
+    CHECK_THAT(msg, Catch::Contains((d.path / "file").string()));
+}
+
+TEST_CASE("a shim directory owned by another user is refused") {
+    // Needs a directory owned by neither us nor root. As non-root we cannot
+    // create one; /proc/1 style trees belong to root. Use any existing directory
+    // owned by someone else if the system has one, otherwise skip.
+    if (geteuid() == 0) {
+        WARN("running as root: cannot exercise a foreign owner without a second user; skipping");
+        return;
+    }
+    const char *candidates[] = {"/var/lib/nobody", "/nonexistent", "/var/empty", "/run/user"};
+    for (const char *c : candidates) {
+        struct stat st {};
+        if (lstat(c, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid != geteuid() && st.st_uid != 0) {
+            std::string msg;
+            CHECK_FALSE(SafeDirAccepted(c, &msg));
+            CHECK_THAT(msg, Catch::Contains("owned"));
+            return;
+        }
+    }
+    WARN("no directory owned by another non-root user found; skipping");
+}
+#endif
+
+#if defined(_WIN32)
+// --- Windows: the <hash> directory under a user-supplied root -------------------
+namespace {
+std::wstring SidString(PSID sid) {
+    LPWSTR s = nullptr;
+    REQUIRE(ConvertSidToStringSidW(sid, &s));
+    std::wstring out(s);
+    LocalFree(s);
+    return out;
+}
+
+std::wstring CurrentUserSid() {
+    HANDLE tok = nullptr;
+    REQUIRE(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok));
+    DWORD n = 0;
+    GetTokenInformation(tok, TokenUser, nullptr, 0, &n);
+    std::vector<unsigned char> buf(n);
+    REQUIRE(GetTokenInformation(tok, TokenUser, buf.data(), n, &n));
+    CloseHandle(tok);
+    return SidString(reinterpret_cast<TOKEN_USER *>(buf.data())->User.Sid);
+}
+
+// SIDs (as strings) of the allow-ACEs of a directory's DACL, and whether it is protected.
+std::vector<std::wstring> DaclSids(const fs::path &dir, bool &is_protected) {
+    PACL dacl = nullptr;
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    REQUIRE(GetNamedSecurityInfoW(dir.wstring().c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr,
+                                  nullptr, &dacl, nullptr, &sd) == ERROR_SUCCESS);
+    SECURITY_DESCRIPTOR_CONTROL ctl = 0;
+    DWORD rev = 0;
+    REQUIRE(GetSecurityDescriptorControl(sd, &ctl, &rev));
+    is_protected = (ctl & SE_DACL_PROTECTED) != 0;
+    std::vector<std::wstring> sids;
+    for (DWORD i = 0; dacl != nullptr && i < dacl->AceCount; i++) {
+        void *ace = nullptr;
+        REQUIRE(GetAce(dacl, i, &ace));
+        auto *hdr = static_cast<ACE_HEADER *>(ace);
+        REQUIRE(hdr->AceType == ACCESS_ALLOWED_ACE_TYPE);
+        sids.push_back(SidString(&static_cast<ACCESS_ALLOWED_ACE *>(ace)->SidStart));
+    }
+    LocalFree(sd);
+    return sids;
+}
+} // namespace
+
+TEST_CASE("the shim hash directory gets a protected owner/SYSTEM/Administrators DACL") {
+    TempDir d;
+    const std::string sub = MakePrivateShimSubdirectory(d.path.string(), "0123456789abcdef");
+    CHECK(sub == (d.path / "0123456789abcdef").string());
+    bool prot = false;
+    auto sids = DaclSids(sub, prot);
+    CHECK(prot); // nothing inherited from the (possibly shared) root
+    std::sort(sids.begin(), sids.end());
+    sids.erase(std::unique(sids.begin(), sids.end()), sids.end());
+    std::vector<std::wstring> want {CurrentUserSid(), L"S-1-5-18", L"S-1-5-32-544"};
+    std::sort(want.begin(), want.end());
+    want.erase(std::unique(want.begin(), want.end()), want.end());
+    CHECK((sids == want));
+
+    // The cache file placed inside inherits that DACL.
+    const auto blob = MakeBlob(4096, 10);
+    auto f = PlaceVerifiedShim(sub, kName, blob.data(), blob.size());
+    CloseVerifiedShim(f);
+    bool fprot = true;
+    auto fsids = DaclSids(fs::path(sub) / kName, fprot);
+    std::sort(fsids.begin(), fsids.end());
+    fsids.erase(std::unique(fsids.begin(), fsids.end()), fsids.end());
+    CHECK((fsids == want));
+}
+
+TEST_CASE("an existing hash directory of ours with an inherited DACL is locked down") {
+    TempDir d;
+    fs::create_directory(d.path / "feedfacefeedface"); // as an older version left it
+    bool prot = true;
+    DaclSids(d.path / "feedfacefeedface", prot);
+    REQUIRE_FALSE(prot);
+    MakePrivateShimSubdirectory(d.path.string(), "feedfacefeedface");
+    DaclSids(d.path / "feedfacefeedface", prot);
+    CHECK(prot);
+}
+
+TEST_CASE("a reparse point in place of the hash directory is refused") {
+    TempDir d;
+    fs::create_directory(d.path / "target");
+    std::error_code ec;
+    fs::create_directory_symlink(d.path / "target", d.path / "aaaaaaaaaaaaaaaa", ec);
+    if (ec) {
+        WARN("cannot create a directory symlink here (needs developer mode or privilege); skipping");
+        return;
+    }
+    bool threw = false;
+    try {
+        MakePrivateShimSubdirectory(d.path.string(), "aaaaaaaaaaaaaaaa");
+    } catch (const ShimFileError &e) {
+        threw = true;
+        CHECK_THAT(e.what(), Catch::Contains("aaaaaaaaaaaaaaaa"));
+    }
+    CHECK(threw);
+}
+#endif

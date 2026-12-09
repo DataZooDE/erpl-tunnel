@@ -125,6 +125,15 @@ shim_dir_test:
 	  test/integration/shim_directory_noexec.sh \
 	  $(EXT_DEBUG)
 
+# erpl_tunnel_shim_directory: the value set at session start is used, relative
+# paths are rejected, and (Unix) a shared directory without the sticky bit or a
+# symlinked one is refused. Needs a mesh build:  MESH_BACKEND=tailscale make debug shim_dir_checks_test
+.PHONY: shim_dir_checks_test
+shim_dir_checks_test:
+	DUCKDB_BIN=$(PROJ_DIR)build/debug/duckdb \
+	  test/integration/shim_directory_checks.sh \
+	  $(EXT_DEBUG)
+
 # Real Tailscale enrollment against a hermetic Headscale (ADR-009). Needs a
 # tailscale build:  MESH_BACKEND=tailscale make debug mesh_e2e
 .PHONY: mesh_e2e mesh_up mesh_down
