@@ -194,8 +194,9 @@ quack_export_netbird: nb_seeder
 	  test/integration/quack_over_netbird.sh \
 	  $(EXT_RELEASE)
 
-# Fast, DuckDB-free C++ unit tests for the pure mesh-peers JSON parser (Catch2,
-# bundled with duckdb). Seconds; no vcpkg, no docker — just needs the duckdb submodule.
+# Fast, DuckDB-free C++ unit tests (Catch2, bundled with duckdb): the pure
+# mesh-peers JSON parser and the verified mesh-shim cache (real files). Seconds;
+# no vcpkg, no docker — just needs the duckdb submodule.
 .PHONY: core_tests
 core_tests:
 	mkdir -p build
@@ -204,6 +205,11 @@ core_tests:
 	    test/cpp/test_mesh_peers_json.cpp src/mesh_peers_json.cpp duckdb/third_party/yyjson/yyjson.cpp \
 	    -o build/core_tests
 	build/core_tests
+	g++ -std=c++17 -O0 -g \
+	    -Isrc/include -Iduckdb/third_party/catch \
+	    test/cpp/test_shim_cache.cpp src/shim_cache.cpp \
+	    -o build/core_tests_shim_cache
+	build/core_tests_shim_cache
 
 # Check the Claude Code plugin (plugins/erpl-tunnel/) and README against the built
 # extension: every tunnel_* name registered, every skill reference resolves, every
