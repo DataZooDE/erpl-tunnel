@@ -135,6 +135,26 @@ non-local address, and the mesh already encrypts the hop. Remember also that
 `quack_serve` mints a random token unless you pass `token => '…'` — the peer needs
 whichever one is in force.
 
+## Linux / macOS
+
+**`failed to load the Tailscale shim: … failed to map segment from shared object`**
+— the shim is extracted to `/tmp` and loaded from there, and this host mounts
+`/tmp` `noexec`. Point the extension at an exec-allowed directory before the first
+mesh use: `SET GLOBAL erpl_tunnel_shim_directory = '/var/lib/myapp/shims';` (it
+must exist and be writable; `0700` is best). See
+[where the shim is loaded from](one-mesh-per-process.md#where-the-shim-is-loaded-from).
+
+**`could not use the mesh shim directory '<dir>'`** — the directory named by
+`erpl_tunnel_shim_directory` does not exist, is a symlink, is owned by another
+user, or is writable by group/others without the sticky bit. The message says
+which. Use a real directory owned by the DuckDB user: `chmod 700 <dir>`.
+
+**`could not create temp file for the mesh shim in '<dir>'`** — the directory is
+not writable by the DuckDB process. The message ends with the OS reason.
+
+**`erpl_tunnel_shim_directory must be an absolute path`** — give the full path;
+a relative one would depend on the working directory at activation time.
+
 ## Windows
 
 **`failed to load the Tailscale shim … The specified module could not be found`**
@@ -143,6 +163,15 @@ so it must not depend on anything but system DLLs. A shim built without
 `-static-libgcc` pulls in `libgcc_s_seh-1.dll` / `libwinpthread-1.dll`, which are
 not there. Rebuild with the bundled CMake logic (or check with
 `dumpbin /dependents` — you should see only `KERNEL32` and `api-ms-win-crt-*`).
+
+**`refusing to load the mesh shim '<path>'` / `the mesh shim '<path>' is not usable
+(its content does not match the shim embedded in this extension build) and could
+not be replaced`** — a file at the cache path differs from the shim inside this
+extension (left by a damaged write, or placed there by someone else) and the
+extension could not overwrite it: the directory is read-only for this user, or
+another process holds the file open. The bad file is never loaded. Find out who
+put it there, delete it (or the whole `<hash>` directory) and activate again;
+consider a private `erpl_tunnel_shim_directory`.
 
 **Antivirus quarantines the shim, or first activation is slow** — the mesh shim is
 written to

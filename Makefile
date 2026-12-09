@@ -115,6 +115,25 @@ lazy_load_test:
 	  test/integration/lazy_mesh_load.sh \
 	  $(EXT_DEBUG)
 
+# erpl_tunnel_shim_directory on a noexec /tmp: the default extraction fails, the
+# setting pointing at an exec-allowed directory makes activation work. Runs in an
+# unprivileged user+mount namespace (unshare -rm); skips where that is unavailable.
+# Needs a mesh build:  MESH_BACKEND=tailscale make debug shim_dir_test
+.PHONY: shim_dir_test
+shim_dir_test:
+	DUCKDB_BIN=$(PROJ_DIR)build/debug/duckdb \
+	  test/integration/shim_directory_noexec.sh \
+	  $(EXT_DEBUG)
+
+# erpl_tunnel_shim_directory: the value set at session start is used, relative
+# paths are rejected, and (Unix) a shared directory without the sticky bit or a
+# symlinked one is refused. Needs a mesh build:  MESH_BACKEND=tailscale make debug shim_dir_checks_test
+.PHONY: shim_dir_checks_test
+shim_dir_checks_test:
+	DUCKDB_BIN=$(PROJ_DIR)build/debug/duckdb \
+	  test/integration/shim_directory_checks.sh \
+	  $(EXT_DEBUG)
+
 # Real Tailscale enrollment against a hermetic Headscale (ADR-009). Needs a
 # tailscale build:  MESH_BACKEND=tailscale make debug mesh_e2e
 .PHONY: mesh_e2e mesh_up mesh_down
@@ -184,8 +203,9 @@ quack_export_netbird: nb_seeder
 	  test/integration/quack_over_netbird.sh \
 	  $(EXT_RELEASE)
 
-# Fast, DuckDB-free C++ unit tests for the pure mesh-peers JSON parser (Catch2,
-# bundled with duckdb). Seconds; no vcpkg, no docker — just needs the duckdb submodule.
+# Fast, DuckDB-free C++ unit tests (Catch2, bundled with duckdb): the pure
+# mesh-peers JSON parser and the verified mesh-shim cache (real files). Seconds;
+# no vcpkg, no docker — just needs the duckdb submodule.
 .PHONY: core_tests
 core_tests:
 	mkdir -p build
@@ -194,6 +214,11 @@ core_tests:
 	    test/cpp/test_mesh_peers_json.cpp src/mesh_peers_json.cpp duckdb/third_party/yyjson/yyjson.cpp \
 	    -o build/core_tests
 	build/core_tests
+	g++ -std=c++17 -O0 -g \
+	    -Isrc/include -Iduckdb/third_party/catch \
+	    test/cpp/test_shim_cache.cpp src/shim_cache.cpp \
+	    -o build/core_tests_shim_cache
+	build/core_tests_shim_cache
 
 # Check the Claude Code plugin (plugins/erpl-tunnel/) and README against the built
 # extension: every tunnel_* name registered, every skill reference resolves, every

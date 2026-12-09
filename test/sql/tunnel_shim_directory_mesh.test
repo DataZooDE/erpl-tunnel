@@ -1,0 +1,52 @@
+# name: test/sql/tunnel_shim_directory_mesh.test
+# description: erpl_tunnel_shim_directory redirects where the embedded mesh shim is
+#              extracted before it is loaded. A host with a noexec /tmp points it at
+#              its own exec-allowed state directory. Mesh builds only.
+# group: [tunnel]
+
+require erpl_tunnel
+
+# Set in the mesh CI jobs; unset elsewhere, so SSH-only builds skip this file.
+require-env ERPL_TUNNEL_MESH
+
+# A directory that does not exist: extraction fails, and the error names the
+# directory so the operator knows which setting to fix. Nothing is latched, so a
+# later activation can still succeed.
+statement ok
+SET GLOBAL erpl_tunnel_shim_directory = '/nonexistent/erpl-tunnel-shim-dir';
+
+statement error
+PRAGMA tunnel_mesh_activate('tailscale');
+----
+mesh shim directory '/nonexistent/erpl-tunnel-shim-dir'
+
+# A fresh writable directory: the shim is extracted there and loads -- also in a
+# locked-down host (erpl-gateway): the directory is set first, then external access
+# is disabled and the configuration locked, and only then is the mesh activated.
+# The shim is the extension's own embedded code, so this must keep working.
+# (The test directory is relative to the runner's working directory; the setting
+# takes absolute paths only.)
+statement ok
+SET GLOBAL erpl_tunnel_shim_directory = '__WORKING_DIRECTORY__/__TEST_DIR__';
+
+# The setting is read from the activating connection. A SESSION value on another
+# connection must not leak into this one (it used to: the SET callback wrote a
+# process-wide static, so the last SET of any scope on any connection won).
+statement ok con_other
+SET SESSION erpl_tunnel_shim_directory = '/nonexistent/other-connection-session';
+
+query I con_other
+SELECT current_setting('erpl_tunnel_shim_directory');
+----
+/nonexistent/other-connection-session
+
+statement ok
+SET GLOBAL enable_external_access = false;
+
+statement ok
+SET GLOBAL lock_configuration = true;
+
+query I
+PRAGMA tunnel_mesh_activate('tailscale');
+----
+Tailscale

@@ -124,6 +124,7 @@ endif()
 if(MESH_WANTED)
     list(APPEND EXTENSION_SOURCES
         src/mesh_loader.cpp
+        src/shim_cache.cpp
         src/mesh_backend.cpp
         src/mesh_forwarder.cpp
         src/mesh_exporter.cpp

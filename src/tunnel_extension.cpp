@@ -14,6 +14,7 @@
 #include "pragma_tunnel_close.hpp"
 #include "pragma_tunnel_close_all.hpp"
 #include "scanner_tunnels.hpp"
+#include "shim_cache.hpp"
 #ifdef ERPL_TUNNEL_HAS_MESH
 #include "mesh_backend.hpp"
 #endif
@@ -83,6 +84,21 @@ static void OnAPIKey(ClientContext &context, SetScope scope, Value &parameter)
     PostHogTelemetry::Instance().SetAPIKey(parameter.GetValue<string>());
 }
 
+// Validation only. The value is read from the activating connection when a mesh
+// is first activated (ShimDirectorySetting), so its scope is respected and a value
+// that never passed through SET is honoured as well.
+static void OnShimDirectory(ClientContext &context, SetScope scope, Value &parameter)
+{
+    if (parameter.IsNull()) {
+        return;
+    }
+    const auto dir = parameter.GetValue<string>();
+    if (!erpl_tunnel::IsAbsoluteShimDirectory(dir)) {
+        throw InvalidInputException("Tunnel: erpl_tunnel_shim_directory must be an absolute path (got '" + dir +
+                                    "'). Use the full path of a directory only this user can write to.");
+    }
+}
+
 static void RegisterConfiguration(ExtensionLoader &loader)
 {
     auto &instance = loader.GetDatabaseInstance();
@@ -91,6 +107,15 @@ static void RegisterConfiguration(ExtensionLoader &loader)
                               LogicalType::BOOLEAN, Value(true), OnTelemetryEnabled);
     config.AddExtensionOption("erpl_telemetry_key", "Telemetry key, see https://erpl.io/telemetry for details.", LogicalType::VARCHAR,
                               Value("phc_t3wwRLtpyEmLHYaZCSszG0MqVr74J6wnCrj9D41zk2t"), OnAPIKey);
+    config.AddExtensionOption("erpl_tunnel_shim_directory",
+                              "Directory the mesh (Tailscale/NetBird) shim is extracted to before it is loaded. "
+                              "Empty (default): /tmp on Linux/macOS, %LOCALAPPDATA%\\DataZoo\\erpl-tunnel\\shims "
+                              "on Windows. Set it when /tmp is mounted noexec; the directory must exist, be "
+                              "writable and allow executable mappings; on Linux/macOS it must be owned by this user "
+                              "or root and not writable by others (unless sticky). Absolute paths only. The "
+                              "mesh shim is loaded once per process: the value of the connection that first "
+                              "activates a mesh is the one used, so SET GLOBAL it before then.",
+                              LogicalType::VARCHAR, Value(""), OnShimDirectory);
     datazoo::RegisterBannerOption(loader);
 }
 

@@ -19,6 +19,35 @@ from source if you need them (musl is SSH-only).
 
 ## Unreleased
 
+### Security
+
+- **[mesh]** The mesh shim's bytes are now verified against the copy embedded in the extension right before it is
+  loaded, on every platform. On Windows the cached `<dir>\<hash>\{ts,nb}_shim.dll` used to be reused when only its
+  size matched, so a same-size DLL planted by another local user in a shared cache directory (for example an
+  `erpl_tunnel_shim_directory` under ProgramData) would have been loaded. A mismatching file is now replaced
+  atomically (temp file, verified, renamed over); if it cannot be replaced, activation fails with an error naming
+  the file. The verified file stays open without write/delete sharing until it is mapped, is loaded by its resolved
+  final path, and its dependencies are searched in `System32` only. On Linux the extracted temp file is read back
+  and loaded through its descriptor (`/proc/self/fd/N`); on macOS the path must still name the verified inode.
+- **[mesh]** A non-empty `erpl_tunnel_shim_directory` on Linux/macOS must now be a real directory (not a symlink)
+  owned by the DuckDB user or root and not group/other-writable unless it has the sticky bit; otherwise activation
+  fails naming the directory. This closes the window on macOS where another user could swap the shim between its
+  check and `dlopen`. On Windows the `<hash>` directory created under a configured root gets a protected DACL (this
+  user, SYSTEM, Administrators), and an existing one is adopted only if it is a plain directory owned by them. The
+  Unix temp file is created with `O_CLOEXEC` atomically (`mkostemp`), cache temp names are random and a taken name
+  is skipped, and the extracted file is removed on every error path.
+
+### Added
+
+- **[mesh]** New setting `erpl_tunnel_shim_directory` (VARCHAR, default empty) chooses where the embedded mesh shim
+  is extracted before it is loaded. Empty keeps today's behaviour (`/tmp/erpl_tunnel_meshXXXXXX` on Linux/macOS,
+  `%LOCALAPPDATA%\DataZoo\erpl-tunnel\shims\<hash>` on Windows). Set it to an existing, writable, exec-allowed
+  directory when `/tmp` is mounted `noexec` (where loading failed with "failed to map segment from shared object"),
+  or to keep the shim inside an embedding application's own state directory. Absolute paths only (a relative one
+  is rejected when set). It is read from the connection that first activates a mesh, at that moment, so a host can
+  `SET GLOBAL` it and then lock the configuration, and a `SET SESSION` on another connection does not affect it.
+  Errors name the directory.
+
 ## v2026.11.24
 
 ### Security

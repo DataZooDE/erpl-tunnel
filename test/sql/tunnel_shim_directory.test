@@ -1,0 +1,54 @@
+# name: test/sql/tunnel_shim_directory.test
+# description: The erpl_tunnel_shim_directory setting exists on every build and
+#              defaults to empty (= extract the mesh shim to /tmp on Unix, the
+#              %LOCALAPPDATA% cache on Windows). Activation itself is covered by
+#              tunnel_shim_directory_mesh.test, which needs a mesh build.
+# group: [tunnel]
+
+require erpl_tunnel
+
+query I
+SELECT current_setting('erpl_tunnel_shim_directory');
+----
+(empty)
+
+# An absolute path on every platform ('/var/lib/...' is drive-relative on Windows,
+# and therefore rejected there).
+statement ok
+SET GLOBAL erpl_tunnel_shim_directory = '__WORKING_DIRECTORY__/some-host/shims';
+
+query I
+SELECT current_setting('erpl_tunnel_shim_directory') = '__WORKING_DIRECTORY__/some-host/shims';
+----
+true
+
+statement ok
+RESET GLOBAL erpl_tunnel_shim_directory;
+
+query I
+SELECT current_setting('erpl_tunnel_shim_directory');
+----
+(empty)
+
+# Relative paths are rejected when set: they would be resolved against whatever
+# the working directory is at the first mesh activation. The error quotes the value.
+statement error
+SET GLOBAL erpl_tunnel_shim_directory = 'relative/shims';
+----
+erpl_tunnel_shim_directory must be an absolute path (got 'relative/shims')
+
+statement error
+SET GLOBAL erpl_tunnel_shim_directory = './shims';
+----
+must be an absolute path
+
+statement error
+SET SESSION erpl_tunnel_shim_directory = 'shims';
+----
+must be an absolute path
+
+# The rejected values did not stick.
+query I
+SELECT current_setting('erpl_tunnel_shim_directory');
+----
+(empty)

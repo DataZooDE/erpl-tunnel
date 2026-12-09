@@ -1,10 +1,13 @@
 #include "mesh_loader.hpp"
+#include "shim_cache.hpp"
 
 #include "duckdb/common/exception.hpp"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
+#include <cstring>
+#include <vector>
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -14,6 +17,7 @@
 #include <shlobj.h>
 #else
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -48,6 +52,18 @@ std::string Win32ErrorMessage(DWORD code) {
     return out.empty() ? ("error " + std::to_string(code)) : out;
 }
 
+std::wstring FromUtf8(const std::string &s) {
+    if (s.empty()) {
+        return {};
+    }
+    const int need = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring out(static_cast<size_t>(need > 0 ? need : 0), L'\0');
+    if (need > 0) {
+        MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), out.data(), need);
+    }
+    return out;
+}
+
 std::string ToUtf8(const std::wstring &w) {
     if (w.empty()) {
         return {};
@@ -60,9 +76,10 @@ std::string ToUtf8(const std::wstring &w) {
     return out;
 }
 
-// FNV-1a over the blob. This is a cache key, not a security boundary — the bytes
-// already came from inside our own artifact. It makes the path self-invalidating
-// across extension versions.
+// FNV-1a over the blob. This is only a cache key that makes the path
+// self-invalidating across extension versions — NOT an integrity check. The cache
+// directory may be writable by others, so the cached file's bytes are always
+// compared with the embedded blob before loading (shim_cache.cpp).
 std::wstring BlobHashHex(const unsigned char *blob, uint64_t len) {
     uint64_t h = 1469598103934665603ULL;
     for (uint64_t i = 0; i < len; i++) {
@@ -202,107 +219,241 @@ using NativePath = std::wstring;
 using NativePath = std::string;
 #endif
 
-// Write the embedded blob somewhere the OS loader can load it from, and return
-// that path. Unix uses a private temp file that is unlinked immediately after
-// loading; Windows uses a content-addressed per-user cache (see ShimCacheRoot).
-NativePath ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len) {
+#if !defined(_WIN32)
+// Same file (device + inode) as the open descriptor?
+bool SameFile(const struct stat &a, int fd) {
+    struct stat b {};
+    return fstat(fd, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+}
+#endif
+
+// A shim file ready to load. Its bytes were compared with the embedded blob and it
+// is still open, so what gets loaded is the file that was verified (see LoadShim).
+// Owns that handle: whichever way activation ends (loaded, a load error, a missing
+// symbol, a kind mismatch), the destructor closes it and, on Unix, unlinks the
+// extracted file if the path still names it. Windows keeps the cache file.
+struct PlacedShim {
+    NativePath path;
 #if defined(_WIN32)
-    const std::wstring dir = ShimCacheRoot() + L"\\" + BlobHashHex(blob, len);
-    CreateDirectoryTree(dir);
-    const std::wstring final_path =
-        dir + (kind == MeshKind::Tailscale ? L"\\ts_shim.dll" : L"\\nb_shim.dll");
+    erpl_tunnel::VerifiedShimFile file; // open without write/delete sharing
+#else
+    int fd = -1; // the descriptor the bytes were written and verified through
+#endif
 
-    // Already cached with the right size? Reuse it. Another process may have it
-    // mapped and locked, which is fine and expected.
-    WIN32_FILE_ATTRIBUTE_DATA fad{};
-    if (GetFileAttributesExW(final_path.c_str(), GetFileExInfoStandard, &fad)) {
-        const uint64_t have = (static_cast<uint64_t>(fad.nFileSizeHigh) << 32) | fad.nFileSizeLow;
-        if (have == len) {
-            return final_path;
+    PlacedShim() = default;
+    PlacedShim(const PlacedShim &) = delete;
+    PlacedShim &operator=(const PlacedShim &) = delete;
+    PlacedShim(PlacedShim &&other) noexcept : path(std::move(other.path)) {
+#if defined(_WIN32)
+        file = std::move(other.file);
+        other.file.handle = INVALID_HANDLE_VALUE;
+#else
+        fd = other.fd;
+        other.fd = -1;
+#endif
+    }
+    PlacedShim &operator=(PlacedShim &&) = delete;
+    ~PlacedShim() { Release(); }
+
+    void Release() noexcept {
+#if defined(_WIN32)
+        erpl_tunnel::CloseVerifiedShim(file);
+#else
+        if (fd < 0) {
+            return;
         }
-    }
-
-    // Write to a unique temp name, then move into place, so a concurrent process
-    // never observes a half-written DLL.
-    const std::wstring tmp_path = final_path + L".tmp." + std::to_wstring(GetCurrentProcessId());
-    HANDLE fh = CreateFileW(tmp_path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
-                            FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (fh == INVALID_HANDLE_VALUE) {
-        throw IOException("Tunnel: could not write the mesh shim to '" + ToUtf8(tmp_path) +
-                          "': " + Win32ErrorMessage(GetLastError()));
-    }
-    uint64_t written = 0;
-    while (written < len) {
-        const DWORD chunk = static_cast<DWORD>((len - written) > (1u << 20) ? (1u << 20) : (len - written));
-        DWORD got = 0;
-        if (!WriteFile(fh, blob + written, chunk, &got, nullptr) || got == 0) {
-            const DWORD e = GetLastError();
-            CloseHandle(fh);
-            DeleteFileW(tmp_path.c_str());
-            throw IOException("Tunnel: failed writing the mesh shim: " + Win32ErrorMessage(e));
+        // Unlink the extracted path, but only if it still names our file.
+        struct stat st {};
+        if (lstat(path.c_str(), &st) == 0 && SameFile(st, fd)) {
+            ::remove(path.c_str());
         }
-        written += got;
+        close(fd);
+        fd = -1;
+#endif
     }
-    FlushFileBuffers(fh);
-    CloseHandle(fh);
+};
 
-    if (!MoveFileExW(tmp_path.c_str(), final_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        const DWORD e = GetLastError();
-        // A concurrent process may have won the race and already have it mapped,
-        // which makes the replace fail. If the destination is correct, that is fine.
-        WIN32_FILE_ATTRIBUTE_DATA cur{};
-        bool ok = GetFileAttributesExW(final_path.c_str(), GetFileExInfoStandard, &cur) &&
-                  (((static_cast<uint64_t>(cur.nFileSizeHigh) << 32) | cur.nFileSizeLow) == len);
-        DeleteFileW(tmp_path.c_str());
-        if (!ok) {
-            throw IOException("Tunnel: could not place the mesh shim at '" + ToUtf8(final_path) +
+// Put the embedded blob somewhere the OS loader can load it from. Unix uses a
+// private temp file that is unlinked right after loading; Windows uses a
+// content-addressed per-user cache (see ShimCacheRoot) whose file is verified
+// byte for byte and replaced if it differs. `shim_dir` (setting
+// erpl_tunnel_shim_directory) replaces /tmp resp. the cache root when non-empty;
+// it must already exist.
+PlacedShim ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len, const std::string &shim_dir) {
+    PlacedShim placed;
+#if defined(_WIN32)
+    std::wstring dir;
+    if (shim_dir.empty()) {
+        dir = ShimCacheRoot() + L"\\" + BlobHashHex(blob, len);
+        CreateDirectoryTree(dir);
+    } else {
+        std::wstring root = FromUtf8(shim_dir);
+        for (auto &c : root) {
+            if (c == L'/') {
+                c = L'\\';
+            }
+        }
+        while (root.size() > 3 && root.back() == L'\\') {
+            root.pop_back();
+        }
+        const DWORD attrs = GetFileAttributesW(root.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+            const DWORD e = attrs == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_DIRECTORY;
+            throw IOException("Tunnel: could not use the mesh shim directory '" + shim_dir +
                               "': " + Win32ErrorMessage(e));
         }
+        // The root may be shared (ProgramData, say): the <hash> directory below it
+        // is made private to this user, SYSTEM and Administrators, so nobody else
+        // can plant files that we would then have to fail on.
+        try {
+            dir = FromUtf8(erpl_tunnel::MakePrivateShimSubdirectory(ToUtf8(root), ToUtf8(BlobHashHex(blob, len))));
+        } catch (const erpl_tunnel::ShimFileError &e) {
+            throw IOException(e.what());
+        }
     }
-    return final_path;
+    // Never trust what is already there: the directory may have been created, or
+    // be writable, by another local user. PlaceVerifiedShim reuses the file only if
+    // its bytes equal the blob, otherwise replaces it atomically (temp file in the
+    // same directory, verified, renamed over), and fails naming the file if it
+    // cannot. Another process having a correct copy loaded is fine.
+    try {
+        placed.file = erpl_tunnel::PlaceVerifiedShim(ToUtf8(dir), kind == MeshKind::Tailscale ? "ts_shim.dll" : "nb_shim.dll",
+                                                     blob, len);
+    } catch (const erpl_tunnel::ShimFileError &e) {
+        throw IOException(e.what());
+    }
+    placed.path = FromUtf8(placed.file.path);
+    return placed;
 #else
-    char tmpl[] = "/tmp/erpl_tunnel_meshXXXXXX";
-    int fd = mkstemp(tmpl);
-    if (fd < 0) {
-        throw IOException("Tunnel: could not create temp file for the mesh shim.");
+    // A configured directory is where the library is loaded from (macOS: by path),
+    // so nobody else may be able to swap files in it. /tmp is sticky.
+    if (!shim_dir.empty()) {
+        try {
+            erpl_tunnel::CheckShimDirectoryIsSafe(shim_dir);
+        } catch (const erpl_tunnel::ShimFileError &e) {
+            throw IOException(e.what());
+        }
     }
+    std::string dir = shim_dir.empty() ? std::string("/tmp") : shim_dir;
+    while (dir.size() > 1 && dir.back() == '/') {
+        dir.pop_back();
+    }
+    const std::string pattern = (dir == "/" ? std::string() : dir) + "/erpl_tunnel_meshXXXXXX";
+    std::vector<char> tmpl(pattern.begin(), pattern.end());
+    tmpl.push_back('\0');
+    // O_CLOEXEC atomically: a concurrent fork+exec must not inherit a writable
+    // descriptor to the not-yet-verified shim.
+    int fd = mkostemp(tmpl.data(), O_CLOEXEC);
+    if (fd < 0) {
+        const int e = errno;
+        throw IOException("Tunnel: could not create temp file for the mesh shim in '" + dir +
+                          "': " + std::strerror(e));
+    }
+    placed.path = tmpl.data();
+    placed.fd = fd; // from here on the destructor unlinks and closes it on any error
     // Restrictive perms: only this user may read/execute the extracted library (NFR-5).
     fchmod(fd, 0700);
-    {
-        std::ofstream out(tmpl, std::ios::binary | std::ios::trunc);
-        out.write(reinterpret_cast<const char *>(blob), static_cast<std::streamsize>(len));
+    uint64_t written = 0;
+    while (written < len) {
+        const ssize_t n = ::write(fd, blob + written, static_cast<size_t>(len - written));
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n <= 0) {
+            const int e = n < 0 ? errno : EIO;
+            throw IOException("Tunnel: could not write the mesh shim to '" + placed.path + "': " + std::strerror(e));
+        }
+        written += static_cast<uint64_t>(n);
     }
-    close(fd);
+    // Read it back through the same descriptor: what is on disk is the embedded shim.
+    if (!erpl_tunnel::ShimHandleMatchesBlob(fd, blob, len)) {
+        throw IOException("Tunnel: the mesh shim written to '" + placed.path +
+                          "' does not read back as the embedded shim; refusing to load it.");
+    }
     (void)kind;
-    return std::string(tmpl);
+    return placed;
 #endif
 }
 
-void *LoadShim(const NativePath &path, MeshKind kind) {
+void *LoadShim(PlacedShim &placed, MeshKind kind) {
 #if defined(_WIN32)
-    // The shim sits alone in its hash directory, so searching that directory first
-    // is both correct and what we want.
-    HMODULE h = LoadLibraryExW(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    // Load the file we hold open and verified, by its final path (reparse points
+    // resolved): while our handle denies write/delete sharing, neither the file nor
+    // a directory on that path can be changed, renamed or replaced.
+    std::wstring load_path = placed.path;
+    {
+        std::vector<wchar_t> buf(1024);
+        DWORD n = GetFinalPathNameByHandleW(placed.file.handle, buf.data(), static_cast<DWORD>(buf.size()),
+                                            FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+        if (n >= buf.size()) {
+            buf.resize(n + 1);
+            n = GetFinalPathNameByHandleW(placed.file.handle, buf.data(), static_cast<DWORD>(buf.size()),
+                                          FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+        }
+        if (n == 0 || n >= buf.size()) {
+            const DWORD e = GetLastError();
+            throw IOException("Tunnel: could not resolve the mesh shim path '" + ToUtf8(placed.path) +
+                              "': " + Win32ErrorMessage(e));
+        }
+        load_path.assign(buf.data(), n);
+        // "\\?\C:\..." -> "C:\..." (the loader takes either; keep messages familiar).
+        if (load_path.rfind(L"\\\\?\\", 0) == 0 && load_path.size() > 6 && load_path[5] == L':' &&
+            load_path.size() < MAX_PATH + 4) {
+            load_path = load_path.substr(4);
+        }
+    }
+    // Dependencies come from System32 only, never from the shim's (possibly
+    // shared-writable) directory: the shim must depend only on system DLLs.
+    HMODULE h = LoadLibraryExW(load_path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    const DWORD e = h == nullptr ? GetLastError() : 0;
+    erpl_tunnel::CloseVerifiedShim(placed.file);
     if (h == nullptr) {
-        const DWORD e = GetLastError();
         std::string hint;
         if (e == ERROR_MOD_NOT_FOUND) {
             hint = " (a dependent DLL is missing — the shim must depend only on system DLLs; "
                    "rebuild it with -static-libgcc)";
         }
         throw IOException("Tunnel: failed to load the " + std::string(MeshKindName(kind)) +
-                          " shim from '" + ToUtf8(path) + "': " + Win32ErrorMessage(e) + hint);
+                          " shim from '" + ToUtf8(load_path) + "': " + Win32ErrorMessage(e) + hint);
     }
     return reinterpret_cast<void *>(h);
 #else
-    void *h = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    // Load the very inode that was written and verified. On Linux, go through the
+    // descriptor (/proc/self/fd/N), so swapping the path afterwards changes nothing.
+    // Elsewhere (macOS, or no /proc) the path must still name that inode; the gap
+    // between this check and dlopen is the residual window.
+    std::string load_name;
+#if defined(__linux__)
+    {
+        const std::string via_fd = "/proc/self/fd/" + std::to_string(placed.fd);
+        struct stat st {};
+        if (stat(via_fd.c_str(), &st) == 0 && SameFile(st, placed.fd)) {
+            // dlopen matches already-loaded objects by name: never reuse a name
+            // some other component may already have loaded.
+            void *already = dlopen(via_fd.c_str(), RTLD_NOW | RTLD_NOLOAD);
+            if (already == nullptr) {
+                load_name = via_fd;
+            } else {
+                dlclose(already);
+            }
+        }
+    }
+#endif
+    if (load_name.empty()) {
+        struct stat st {};
+        if (lstat(placed.path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || !SameFile(st, placed.fd)) {
+            throw IOException("Tunnel: the extracted " + std::string(MeshKindName(kind)) + " shim '" +
+                              placed.path + "' was replaced before it could be loaded; refusing to load it.");
+        }
+        load_name = placed.path;
+    }
+    void *h = dlopen(load_name.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (h == nullptr) {
         // Note: dlerror() clears the error, so it must be read exactly once.
         const char *derr = dlerror();
         std::string err = derr ? derr : "unknown";
-        ::remove(path.c_str());
         throw IOException("Tunnel: failed to load the " + std::string(MeshKindName(kind)) +
-                          " shim: " + err);
+                          " shim from '" + placed.path + "': " + err);
     }
     return h;
 #endif
@@ -323,19 +474,9 @@ void *ResolveSymbol(void *handle, const char *name) {
     return sym;
 }
 
-// Unix unlinks the extracted file once it is mapped. Windows cannot delete a
-// loaded DLL, and the cache entry is intentionally kept for reuse.
-void AfterLoad(const NativePath &path) {
-#if defined(_WIN32)
-    (void)path;
-#else
-    ::remove(path.c_str());
-#endif
-}
-
 } // namespace
 
-const MeshApi &MeshLoader::Activate(MeshKind kind) {
+const MeshApi &MeshLoader::Activate(MeshKind kind, const std::string &shim_directory) {
 #if !defined(__linux__) && !defined(__APPLE__) && !defined(_WIN32)
     throw NotImplementedException("Tunnel: mesh backends are not supported on this platform.");
 #else
@@ -360,7 +501,14 @@ const MeshApi &MeshLoader::Activate(MeshKind kind) {
             " cannot be loaded — start a new session for a different mesh.");
     }
 
-    // First activation: extract the embedded blob to a private temp file and dlopen it.
+    // First activation: extract the embedded blob (in erpl_tunnel_shim_directory
+    // if set), verify the file's bytes against it, and load exactly that file.
+    // The SET callback already refuses relative paths; this also covers a value
+    // that reached the setting some other way.
+    if (!erpl_tunnel::IsAbsoluteShimDirectory(shim_directory)) {
+        throw InvalidInputException("Tunnel: erpl_tunnel_shim_directory must be an absolute path (got '" +
+                                    shim_directory + "').");
+    }
     const unsigned char *blob = nullptr;
     uint64_t blob_len = 0;
     GetBlob(kind, blob, blob_len);
@@ -368,8 +516,8 @@ const MeshApi &MeshLoader::Activate(MeshKind kind) {
         throw InternalException("Tunnel: mesh shim blob missing for " + std::string(MeshKindName(kind)));
     }
 
-    const NativePath path = ExtractShim(kind, blob, blob_len);
-    void *h = LoadShim(path, kind);
+    PlacedShim placed = ExtractShim(kind, blob, blob_len, shim_directory);
+    void *h = LoadShim(placed, kind);
 
     // Resolve the C ABI (mesh_shim.h). Any missing symbol is a build error.
     MeshApi api{};
@@ -399,14 +547,14 @@ const MeshApi &MeshLoader::Activate(MeshKind kind) {
     handle_ = h;
     api_ = api;
 #if defined(_WIN32)
-    extracted_path_ = ToUtf8(path);
+    extracted_path_ = ToUtf8(placed.path);
 #else
-    extracted_path_ = path;
+    extracted_path_ = placed.path;
 #endif
     active_kind_ = kind;
     // Unix unlinks the extracted file now that it is mapped; Windows keeps the
     // cache entry (a loaded DLL cannot be deleted, and it is reused next time).
-    AfterLoad(path);
+    placed.Release();
     return api_;
 #endif
 }

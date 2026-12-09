@@ -4,8 +4,10 @@
 //
 // A mesh backend's Go c-shared shim is embedded in the extension as a byte blob
 // and is NOT loaded at extension load. On the first activation of a mesh backend,
-// MeshLoader extracts the matching blob to a 0700 temp file, dlopen's it, and
-// resolves the mesh_* C ABI symbols (mesh_shim.h). A process-global latch records
+// MeshLoader extracts the matching blob (a 0700 temp file on Unix, a verified
+// per-user cache file on Windows), checks the file's bytes against the embedded
+// blob, loads exactly that file, and resolves the mesh_* C ABI symbols
+// (mesh_shim.h). A process-global latch records
 // which mesh kind is active: the first mesh activated wins; a second, different
 // mesh in the same process is refused with an actionable message. SSH never
 // reaches this loader, so SSH-only sessions map no Go into the process (FR-24).
@@ -54,7 +56,13 @@ public:
     //   - a different mesh is already active in this process (single-mesh latch), or
     //   - the shim blob fails to extract / dlopen / resolve.
     // Returns the resolved API (owned by the loader; valid for process lifetime).
-    static const MeshApi &Activate(MeshKind kind);
+    //
+    // `shim_directory` is the activating connection's erpl_tunnel_shim_directory:
+    // where the shim is extracted (empty = /tmp on Unix, the %LOCALAPPDATA% cache
+    // on Windows). Only the first activation in the process extracts anything.
+    // Must be empty or absolute; on Unix it must be private (see
+    // CheckShimDirectoryIsSafe), on Windows the <hash> directory created in it is.
+    static const MeshApi &Activate(MeshKind kind, const std::string &shim_directory);
 
     // The mesh kind currently latched in this process (None if none yet).
     static MeshKind ActiveKind();
