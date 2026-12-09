@@ -108,12 +108,11 @@ void CloseH(Handle h) {
     }
 }
 
-bool ReadAt0(Handle h, uint64_t &size, std::vector<unsigned char> &buf, const unsigned char *blob, uint64_t len) {
+bool ReadAt0(Handle h, std::vector<unsigned char> &buf, const unsigned char *blob, uint64_t len) {
     LARGE_INTEGER sz{};
     if (!GetFileSizeEx(h, &sz) || static_cast<uint64_t>(sz.QuadPart) != len) {
         return false;
     }
-    size = len;
     LARGE_INTEGER zero{};
     if (!SetFilePointerEx(h, zero, nullptr, FILE_BEGIN)) {
         return false;
@@ -218,12 +217,11 @@ void CloseH(Handle h) {
     }
 }
 
-bool ReadAt0(Handle fd, uint64_t &size, std::vector<unsigned char> &buf, const unsigned char *blob, uint64_t len) {
+bool ReadAt0(Handle fd, std::vector<unsigned char> &buf, const unsigned char *blob, uint64_t len) {
     struct stat st {};
     if (fstat(fd, &st) != 0 || static_cast<uint64_t>(st.st_size) != len) {
         return false;
     }
-    size = len;
     uint64_t off = 0;
     while (off < len) {
         const size_t want = static_cast<size_t>((len - off) > kChunk ? kChunk : (len - off));
@@ -297,15 +295,8 @@ bool ShimHandleMatchesBlob(ShimNativeHandle handle, const unsigned char *blob, u
     if (handle == kInvalid || blob == nullptr) {
         return false;
     }
-    // Current Windows cache rule, extracted unchanged: the right size is taken as
-    // the right file. (RED: the bytes are not compared yet.)
-#if defined(_WIN32)
-    LARGE_INTEGER sz{};
-    return GetFileSizeEx(handle, &sz) && static_cast<uint64_t>(sz.QuadPart) == len;
-#else
-    struct stat st {};
-    return fstat(handle, &st) == 0 && static_cast<uint64_t>(st.st_size) == len;
-#endif
+    std::vector<unsigned char> buf(static_cast<size_t>(len < kChunk ? (len == 0 ? 1 : len) : kChunk));
+    return ReadAt0(handle, buf, blob, len);
 }
 
 VerifiedShimFile PlaceVerifiedShim(const std::string &dir, const std::string &file_name,

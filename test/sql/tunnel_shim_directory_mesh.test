@@ -20,9 +20,18 @@ PRAGMA tunnel_mesh_activate('tailscale');
 ----
 in '/nonexistent/erpl-tunnel-shim-dir'
 
-# A fresh writable directory: the shim is extracted there and loads.
+# A fresh writable directory: the shim is extracted there and loads -- also in a
+# locked-down host (erpl-gateway): the directory is set first, then external access
+# is disabled and the configuration locked, and only then is the mesh activated.
+# The shim is the extension's own embedded code, so this must keep working.
 statement ok
 SET GLOBAL erpl_tunnel_shim_directory = '__TEST_DIR__';
+
+statement ok
+SET GLOBAL enable_external_access = false;
+
+statement ok
+SET GLOBAL lock_configuration = true;
 
 query I
 PRAGMA tunnel_mesh_activate('tailscale');

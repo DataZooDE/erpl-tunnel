@@ -157,6 +157,15 @@ so it must not depend on anything but system DLLs. A shim built without
 not there. Rebuild with the bundled CMake logic (or check with
 `dumpbin /dependents` — you should see only `KERNEL32` and `api-ms-win-crt-*`).
 
+**`refusing to load the mesh shim '<path>'` / `the mesh shim '<path>' is not usable
+(its content does not match the shim embedded in this extension build) and could
+not be replaced`** — a file at the cache path differs from the shim inside this
+extension (left by a damaged write, or placed there by someone else) and the
+extension could not overwrite it: the directory is read-only for this user, or
+another process holds the file open. The bad file is never loaded. Find out who
+put it there, delete it (or the whole `<hash>` directory) and activate again;
+consider a private `erpl_tunnel_shim_directory`.
+
 **Antivirus quarantines the shim, or first activation is slow** — the mesh shim is
 written to
 `%LOCALAPPDATA%\DataZoo\erpl-tunnel\shims\<hash>\{ts,nb}_shim.dll` and loaded

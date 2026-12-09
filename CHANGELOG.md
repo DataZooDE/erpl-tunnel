@@ -19,6 +19,17 @@ from source if you need them (musl is SSH-only).
 
 ## Unreleased
 
+### Security
+
+- **[mesh]** The mesh shim's bytes are now verified against the copy embedded in the extension right before it is
+  loaded, on every platform. On Windows the cached `<dir>\<hash>\{ts,nb}_shim.dll` used to be reused when only its
+  size matched, so a same-size DLL planted by another local user in a shared cache directory (for example an
+  `erpl_tunnel_shim_directory` under ProgramData) would have been loaded. A mismatching file is now replaced
+  atomically (temp file, verified, renamed over); if it cannot be replaced, activation fails with an error naming
+  the file. The verified file stays open without write/delete sharing until it is mapped, is loaded by its resolved
+  final path, and its dependencies are searched in `System32` only. On Linux the extracted temp file is read back
+  and loaded through its descriptor (`/proc/self/fd/N`); on macOS the path must still name the verified inode.
+
 ### Added
 
 - **[mesh]** New setting `erpl_tunnel_shim_directory` (VARCHAR, default empty) chooses where the embedded mesh shim

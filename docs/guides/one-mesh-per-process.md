@@ -83,3 +83,18 @@ The shim is embedded in the extension and written out only on first activation.
   the first mesh activation in the process — so set it before then (a host can
   set it and then `SET lock_configuration = true`). Empty (the default) keeps the
   locations above.
+- **What is loaded is verified** — the shim file's bytes are compared with the
+  copy embedded in the extension right before it is loaded, on every platform.
+  On Linux the file is then loaded through the descriptor it was written and
+  verified through (`/proc/self/fd/N`), so renaming another file into its place
+  changes nothing; on macOS (no `/proc`) the path must still name the verified
+  file, which leaves a short window between that check and `dlopen` — another
+  reason to use a private `0700` directory. On Windows a cached
+  `ts_shim.dll` is reused only if its bytes match; a mismatching file (say, one
+  planted by another user in a shared directory) is replaced atomically (temp
+  file in the same directory, verified, renamed over), and if it cannot be
+  replaced — read-only, locked by another process — activation fails with an
+  error naming the file instead of loading it. The verified file is held open
+  without write/delete sharing until `LoadLibraryExW` has mapped it, it is loaded
+  by its resolved final path, and its dependencies are looked up in `System32`
+  only, never in the cache directory.

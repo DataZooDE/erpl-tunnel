@@ -4,8 +4,10 @@
 //
 // A mesh backend's Go c-shared shim is embedded in the extension as a byte blob
 // and is NOT loaded at extension load. On the first activation of a mesh backend,
-// MeshLoader extracts the matching blob to a 0700 temp file, dlopen's it, and
-// resolves the mesh_* C ABI symbols (mesh_shim.h). A process-global latch records
+// MeshLoader extracts the matching blob (a 0700 temp file on Unix, a verified
+// per-user cache file on Windows), checks the file's bytes against the embedded
+// blob, loads exactly that file, and resolves the mesh_* C ABI symbols
+// (mesh_shim.h). A process-global latch records
 // which mesh kind is active: the first mesh activated wins; a second, different
 // mesh in the same process is refused with an actionable message. SSH never
 // reaches this loader, so SSH-only sessions map no Go into the process (FR-24).
