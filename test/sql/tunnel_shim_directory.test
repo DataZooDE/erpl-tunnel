@@ -12,13 +12,15 @@ SELECT current_setting('erpl_tunnel_shim_directory');
 ----
 (empty)
 
+# An absolute path on every platform ('/var/lib/...' is drive-relative on Windows,
+# and therefore rejected there).
 statement ok
-SET GLOBAL erpl_tunnel_shim_directory = '/var/lib/some-host/shims';
+SET GLOBAL erpl_tunnel_shim_directory = '__WORKING_DIRECTORY__/some-host/shims';
 
 query I
-SELECT current_setting('erpl_tunnel_shim_directory');
+SELECT current_setting('erpl_tunnel_shim_directory') = '__WORKING_DIRECTORY__/some-host/shims';
 ----
-/var/lib/some-host/shims
+true
 
 statement ok
 RESET GLOBAL erpl_tunnel_shim_directory;
