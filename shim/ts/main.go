@@ -217,6 +217,40 @@ func isTagRejection(err error) bool {
 	return false
 }
 
+// server returns the node's tsnet.Server, creating it on the first call. A later
+// mesh_up after a failed one (the 90 s Up timed out: control server unreachable,
+// network not ready at boot) must reuse it: the first server keeps running and
+// retrying in the background, owns the state dir, and a second one would be a
+// second node with the same identity. tsnet's Up is safe to call again; it
+// returns at once when the node is already running. Called with n.mu held.
+func (n *node) server() (*tsnet.Server, error) {
+	if n.srv != nil {
+		return n.srv, nil
+	}
+	dir := n.stateDir
+	if dir == "" {
+		d, err := os.MkdirTemp("", "erpl-tunnel-ts-")
+		if err != nil {
+			return nil, fmt.Errorf("Tailscale: cannot create state dir: %v", err)
+		}
+		dir = d
+	}
+	// The `tags` secret field used to be stored here and never read, so it was a
+	// silent no-op: nodes registered untagged however carefully you set it.
+	// tsnet applies AdvertiseTags only when the node starts, and the control
+	// server still has to allow each tag (it needs a matching tagOwners ACL
+	// entry) — advertising is a request, not a guarantee.
+	n.srv = &tsnet.Server{
+		Hostname:      n.hostname,
+		AuthKey:       n.authKey,
+		Dir:           dir,
+		Ephemeral:     n.ephemeral,
+		ControlURL:    n.controlURL, // empty => Tailscale cloud
+		AdvertiseTags: parseTags(n.tags),
+	}
+	return n.srv, nil
+}
+
 //export mesh_up
 func mesh_up(h C.long) C.int {
 	n := get(h)
@@ -234,30 +268,12 @@ func mesh_up(h C.long) C.int {
 		n.mu.Unlock()
 		return 1
 	}
-	dir := n.stateDir
-	if dir == "" {
-		d, err := os.MkdirTemp("", "erpl-tunnel-ts-")
-		if err != nil {
-			n.lastErr = fmt.Sprintf("Tailscale: cannot create state dir: %v", err)
-			n.mu.Unlock()
-			return 1
-		}
-		dir = d
+	srv, err := n.server()
+	if err != nil {
+		n.lastErr = err.Error()
+		n.mu.Unlock()
+		return 1
 	}
-	// The `tags` secret field used to be stored here and never read, so it was a
-	// silent no-op: nodes registered untagged however carefully you set it.
-	// tsnet applies AdvertiseTags only when the node starts, and the control
-	// server still has to allow each tag (it needs a matching tagOwners ACL
-	// entry) — advertising is a request, not a guarantee.
-	srv := &tsnet.Server{
-		Hostname:      n.hostname,
-		AuthKey:       n.authKey,
-		Dir:           dir,
-		Ephemeral:     n.ephemeral,
-		ControlURL:    n.controlURL, // empty => Tailscale cloud
-		AdvertiseTags: parseTags(n.tags),
-	}
-	n.srv = srv
 	n.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
