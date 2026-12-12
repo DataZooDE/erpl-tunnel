@@ -19,6 +19,13 @@ from source if you need them (musl is SSH-only).
 
 ## Unreleased
 
+### Fixed
+
+- **[tailscale]** A mesh call after a failed join (the 90 s `Up` timed out: control server unreachable, network
+  not ready at boot) no longer starts a second `tsnet.Server` for the same node. The first one keeps running and
+  retrying in the background and owns the state dir; the retry now waits on it again, so a caller can retry
+  `tunnel_self` on the same secret until the node comes up.
+
 ### Security
 
 - **[mesh]** The mesh shim's bytes are now verified against the copy embedded in the extension right before it is
