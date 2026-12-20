@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestParseTagsAlwaysIncludesErplTunnel(t *testing.T) {
+func TestParseTagsAlwaysIncludesQuackTunnel(t *testing.T) {
 	cases := []struct {
 		in   string
 		want []string

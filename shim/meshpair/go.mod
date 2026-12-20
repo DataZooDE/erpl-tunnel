@@ -1,4 +1,4 @@
-module github.com/DataZooDE/erpl-tunnel/shim/meshpair
+module github.com/DataZooDE/quack-tunnel/shim/meshpair
 
 go 1.26.4
 

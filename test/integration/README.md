@@ -89,13 +89,13 @@ CREATE SECRET tunnel_test_key_passphrase (
 ### 4. Create Tunnels
 ```sql
 -- Using password authentication
-PRAGMA erpl_tunnel_create(secret='tunnel_test_password', remote_host='http-service', remote_port='8000', local_port='9000');
+PRAGMA quack_tunnel_create(secret='tunnel_test_password', remote_host='http-service', remote_port='8000', local_port='9000');
 
 -- Using key authentication (no passphrase)
-PRAGMA erpl_tunnel_create(secret='tunnel_test_key', remote_host='http-service', remote_port='8000', local_port='9001');
+PRAGMA quack_tunnel_create(secret='tunnel_test_key', remote_host='http-service', remote_port='8000', local_port='9001');
 
 -- Using key authentication (with passphrase)
-PRAGMA erpl_tunnel_create(secret='tunnel_test_key_passphrase', remote_host='http-service', remote_port='8000', local_port='9002');
+PRAGMA quack_tunnel_create(secret='tunnel_test_key_passphrase', remote_host='http-service', remote_port='8000', local_port='9002');
 ```
 
 ### 5. Access CSV Data Through Tunnels
@@ -120,9 +120,9 @@ SELECT * FROM 'http://localhost:9002/';
 
 ### 6. Close Tunnels
 ```sql
-PRAGMA erpl_tunnel_close(1);  -- Close password tunnel
-PRAGMA erpl_tunnel_close(2);  -- Close key tunnel (no passphrase)
-PRAGMA erpl_tunnel_close(3);  -- Close key tunnel (with passphrase)
+PRAGMA quack_tunnel_close(1);  -- Close password tunnel
+PRAGMA quack_tunnel_close(2);  -- Close key tunnel (no passphrase)
+PRAGMA quack_tunnel_close(3);  -- Close key tunnel (with passphrase)
 ```
 
 ## Authentication Methods

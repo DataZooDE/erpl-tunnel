@@ -1,8 +1,8 @@
-# Community Extensions descriptor for erpl_tunnel.
-# Copy this into duckdb/community-extensions as extensions/erpl_tunnel/description.yml
+# Community Extensions descriptor for quack_tunnel.
+# Copy this into duckdb/community-extensions as extensions/quack_tunnel/description.yml
 # when opening the distribution PR (pending the license/distribution decision, BRD R2).
 extension:
-  name: erpl_tunnel
+  name: quack_tunnel
   description: Tunnel raw TCP (quack, SAP RFC, HTTP) over SSH, Tailscale, or NetBird from DuckDB
   # CalVer, matching the erpl / erpl-web release scheme (git tag vYYYY.MM.DD).
   version: 2026.11.24
@@ -19,7 +19,7 @@ extension:
     - datazoo
 
 repo:
-  github: DataZooDE/erpl-tunnel
+  github: DataZooDE/quack-tunnel
   ref: main
 
 docs:
@@ -31,7 +31,7 @@ docs:
                          local_port = 3300);
     SELECT * FROM tunnels();
   extended_description: |
-    erpl_tunnel lets a DuckDB instance reach a remote TCP endpoint — the DuckDB quack
+    quack_tunnel lets a DuckDB instance reach a remote TCP endpoint — the DuckDB quack
     remote protocol, SAP RFC, or HTTP — across NAT and firewalls with one pasted
     credential and nothing external to install. It forwards a local 127.0.0.1 listener
     to a remote host:port over one of three transports: classic SSH local port

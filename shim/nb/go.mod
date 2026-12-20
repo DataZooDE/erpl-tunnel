@@ -1,4 +1,4 @@
-module github.com/DataZooDE/erpl-tunnel/shim/nb
+module github.com/DataZooDE/quack-tunnel/shim/nb
 
 go 1.26.4
 
@@ -9,7 +9,7 @@ require (
 
 require (
 	cunicu.li/go-rosenpass v0.5.42 // indirect
-	github.com/DataZooDE/erpl-tunnel/shim/meshpair v0.0.0
+	github.com/DataZooDE/quack-tunnel/shim/meshpair v0.0.0
 	github.com/DeRuina/timberjack v1.4.2 // indirect
 	github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be // indirect
 	github.com/aws/aws-sdk-go-v2 v1.38.3 // indirect
@@ -141,4 +141,4 @@ replace github.com/dexidp/dex/api/v2 => github.com/netbirdio/dex/api/v2 v2.0.0-2
 
 replace github.com/mailru/easyjson => github.com/netbirdio/easyjson v0.9.0
 
-replace github.com/DataZooDE/erpl-tunnel/shim/meshpair => ../meshpair
+replace github.com/DataZooDE/quack-tunnel/shim/meshpair => ../meshpair

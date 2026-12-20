@@ -6,13 +6,13 @@ statements.
 ## Install
 
 ```sql
-INSTALL erpl_tunnel FROM community;
-LOAD erpl_tunnel;
+INSTALL quack_tunnel FROM community;
+LOAD quack_tunnel;
 ```
 
 ## The idea
 
-`erpl_tunnel` carries TCP over one of three transports (SSH, Tailscale, NetBird),
+`quack_tunnel` carries TCP over one of three transports (SSH, Tailscale, NetBird),
 in whichever direction you need:
 
 - **`tunnel_import`** — *consume* a service that lives elsewhere. It opens a local

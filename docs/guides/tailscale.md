@@ -17,17 +17,17 @@ login. You need a Tailscale account and a tailnet; the free plan is enough.
 
    | Option | Set it to | Why |
    |---|---|---|
-   | **Description** | e.g. `duckdb erpl_tunnel` | so you can find and revoke it later |
+   | **Description** | e.g. `duckdb quack_tunnel` | so you can find and revoke it later |
    | **Reusable** | **on** | otherwise the key is consumed by the first node and every later session fails to enroll |
    | **Ephemeral** | **on** | the node disappears from your machine list shortly after DuckDB exits, instead of piling up dead entries |
    | **Expiration** | your call (max 90 days) | the key stops working after this; the secret then needs a new one |
-   | **Tags** | `tag:erpl-tunnel` (+ your own), or empty | tags are granted from the key — an untagged key means an untagged node; see below |
+   | **Tags** | `tag:quack-tunnel` (+ your own), or empty | tags are granted from the key — an untagged key means an untagged node; see below |
 
 5. Click **Generate key** and copy it — it is shown **once**. It looks like
    `tskey-auth-kXXXXXXCNTRL-XXXXXXXXXXXXXXXXXXXXXX`.
 
 > **Tags come from the KEY, not from the client.** The extension always advertises
-> `tag:erpl-tunnel` (plus anything in the secret's `tags`), but advertising is only
+> `tag:quack-tunnel` (plus anything in the secret's `tags`), but advertising is only
 > a *request* — the control plane decides. Enrol with an **untagged** key and your
 > node registers fine and shows **no tags at all**, which is the usual reason a
 > node looks untagged in the admin console.
@@ -38,7 +38,7 @@ login. You need a Tailscale account and a tailnet; the free plan is enough.
 >
 >    ```json
 >    "tagOwners": {
->      "tag:erpl-tunnel":  ["autogroup:admin"],
+>      "tag:quack-tunnel":  ["autogroup:admin"],
 >      "tag:duckdb-export": ["autogroup:admin"]
 >    }
 >    ```
@@ -172,12 +172,12 @@ owner for extracts.
 Instead, run DuckDB there once and put it on the tailnet.
 
 **Node A — the SAP-adjacent gateway.** It needs `erpl` for SAP, `quack` to speak
-the DuckDB protocol, and `erpl_tunnel` to get onto the tailnet:
+the DuckDB protocol, and `quack_tunnel` to get onto the tailnet:
 
 ```sql
 INSTALL 'erpl' FROM 'http://get.erpl.io'; LOAD 'erpl';
 INSTALL quack; LOAD quack;
-LOAD erpl_tunnel;
+LOAD quack_tunnel;
 
 CREATE SECRET sap (TYPE sap_rfc,
     ASHOST 'sap.internal', SYSNR '00', CLIENT '100',

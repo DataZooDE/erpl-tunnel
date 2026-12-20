@@ -1,13 +1,13 @@
 # Building from source
 
 ```sh
-git clone --recurse-submodules https://github.com/DataZooDE/erpl-tunnel
-cd erpl-tunnel
+git clone --recurse-submodules https://github.com/DataZooDE/quack-tunnel
+cd quack-tunnel
 make release
 ```
 
 That produces the `both` extension (SSH + Tailscale + NetBird) at
-`build/release/repository/<duckdb-version>/<platform>/erpl_tunnel.duckdb_extension`.
+`build/release/repository/<duckdb-version>/<platform>/quack_tunnel.duckdb_extension`.
 
 ## Choosing the backend set
 

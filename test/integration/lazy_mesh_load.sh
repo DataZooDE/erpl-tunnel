@@ -13,7 +13,7 @@
 # Usage: test/integration/lazy_mesh_load.sh <ext.duckdb_extension> [duckdb-bin]
 set -uo pipefail
 
-EXT="${1:?path to erpl_tunnel.duckdb_extension required}"
+EXT="${1:?path to quack_tunnel.duckdb_extension required}"
 DUCKDB_BIN="${2:-${DUCKDB_BIN:-$(command -v duckdb)}}"
 [[ -f "$EXT" ]] || { echo "FAIL: extension not found: $EXT"; exit 2; }
 
@@ -44,9 +44,9 @@ maps_have_go() {
   # mapped dylibs for a process we own. Without this the macOS run would silently
   # report 0 mappings and "prove" laziness by finding nothing at all.
   if [[ -r "/proc/$DUCK_PID/maps" ]]; then
-    grep -Eic "erpl_tunnel_mesh|ts_shim|nb_shim" "/proc/$DUCK_PID/maps" 2>/dev/null
+    grep -Eic "quack_tunnel_mesh|ts_shim|nb_shim" "/proc/$DUCK_PID/maps" 2>/dev/null
   elif command -v lsof >/dev/null 2>&1; then
-    lsof -p "$DUCK_PID" 2>/dev/null | grep -Eic "erpl_tunnel_mesh|ts_shim|nb_shim"
+    lsof -p "$DUCK_PID" 2>/dev/null | grep -Eic "quack_tunnel_mesh|ts_shim|nb_shim"
   else
     echo "FAIL: no way to inspect mappings of pid $DUCK_PID (no procfs, no lsof)" >&2
     exit 2

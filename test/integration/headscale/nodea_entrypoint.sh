@@ -2,7 +2,7 @@
 # Runs INSIDE node A's container (on the mesh network). Enrolls our extension's
 # tsnet node, opens a tunnel to node B's HTTP service, and fetches a payload through
 # it — all in one netns so curl reaches the tunnel's loopback listener.
-# Env: TS_AUTHKEY, B_IP. Mounts: /duckdb, /erpl_tunnel.duckdb_extension.
+# Env: TS_AUTHKEY, B_IP. Mounts: /duckdb, /quack_tunnel.duckdb_extension.
 set -e
 # Ensure curl exists, whatever the base image's package manager is.
 if ! command -v curl >/dev/null 2>&1; then
@@ -17,7 +17,7 @@ PIPE=$(mktemp -u); mkfifo "$PIPE"; exec 9<>"$PIPE"
 /duckdb -unsigned < "$PIPE" > /tmp/a.out 2>&1 &
 
 cat >&9 <<SQL
-LOAD '/erpl_tunnel.duckdb_extension';
+LOAD '/quack_tunnel.duckdb_extension';
 CREATE SECRET a (TYPE tunnel, backend 'tailscale', auth_key '${TS_AUTHKEY}',
     control_url 'http://headscale:8080', hostname 'erpl-node-a',
     state_dir '/tmp/tsstate', ephemeral true);

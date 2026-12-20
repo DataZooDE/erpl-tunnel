@@ -11,7 +11,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-EXT="${1:?path to erpl_tunnel.duckdb_extension required}"
+EXT="${1:?path to quack_tunnel.duckdb_extension required}"
 DUCKDB_BIN="${2:-${DUCKDB_BIN:-$(command -v duckdb)}}"
 [[ -f "$EXT" ]] || { echo "FAIL: extension not found: $EXT"; exit 2; }
 

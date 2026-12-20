@@ -1,7 +1,7 @@
 ---
-name: erpl-tunnel-export
+name: quack-tunnel-export
 description: >
-  Publishing a local service from DuckDB with erpl_tunnel: PRAGMA tunnel_export(secret, local_port [, local_host,
+  Publishing a local service from DuckDB with quack_tunnel: PRAGMA tunnel_export(secret, local_port [, local_host,
   remote_port, remote_host, timeout]) as a mesh export on the node's own Tailscale/NetBird address or an SSH reverse
   tunnel (ssh -R, GatewayPorts, remote_port = 0), the SAP-gateway pattern (one DuckDB next to SAP with erpl,
   quack_serve with a generated token, a role tag and an ACL, exported onto the tailnet), and the security model an
@@ -11,7 +11,7 @@ description: >
 user-invocable: false
 ---
 
-# erpl_tunnel — Publishing a Service Cheat Sheet
+# quack_tunnel — Publishing a Service Cheat Sheet
 
 `tunnel_export` makes a local port reachable by others — the direction that **grants access**. On a mesh it is
 published on this node's mesh IP to peers the control plane admits; over SSH it is a remote forward on the
@@ -24,7 +24,7 @@ server.
    Views in `main` are the interface you intend, not a security control. The real limits are: a dedicated SAP user
    whose authorizations cover only what peers may see, and a serving process that holds no other secrets and has
    no access to files it should not expose.
-2. **Every erpl_tunnel node carries `tag:erpl-tunnel`** — consumers included. Never grant access on that tag.
+2. **Every quack_tunnel node carries `tag:quack-tunnel`** — consumers included. Never grant access on that tag.
    Give the gateway its own role tag (`tags 'duckdb-sap-gw'`) and write the ACL for `tag:duckdb-sap-gw:9494` with an
    explicit source group. Check what was granted (`tunnel_self(...).tags`) before exporting.
 3. **Start the authenticated service first.** SSH exports probe the local port and fail if nothing listens; a
@@ -52,10 +52,10 @@ SET VARIABLE quack_token = gen_random_uuid()::VARCHAR || gen_random_uuid()::VARC
 SELECT getvariable('quack_token');                 -- hand this to peers out of band
 CALL quack_serve('quack:127.0.0.1:9494', token => getvariable('quack_token'), allow_other_hostname => true);
 
-LOAD erpl_tunnel;
+LOAD quack_tunnel;
 CREATE SECRET ts (TYPE tunnel, backend 'tailscale', auth_key 'tskey-auth-…',
     hostname 'duckdb-sap-gw', tags 'duckdb-sap-gw', ephemeral true);
-SELECT tags FROM tunnel_self(secret = 'ts');       -- expect tag:duckdb-sap-gw (and tag:erpl-tunnel)
+SELECT tags FROM tunnel_self(secret = 'ts');       -- expect tag:duckdb-sap-gw (and tag:quack-tunnel)
 PRAGMA tunnel_export(secret = 'ts', local_port = 9494);
 SELECT mesh_ip FROM tunnel_self(secret = 'ts');    -- the address to share
 ```
@@ -63,11 +63,11 @@ SELECT mesh_ip FROM tunnel_self(secret = 'ts');    -- the address to share
 Tailscale ACL for the role tag (adapt group names):
 
 ```text
-"tagOwners": { "tag:erpl-tunnel": ["group:data-eng"], "tag:duckdb-sap-gw": ["group:data-eng"] },
+"tagOwners": { "tag:quack-tunnel": ["group:data-eng"], "tag:duckdb-sap-gw": ["group:data-eng"] },
 "acls": [ { "action": "accept", "src": ["group:sap-analysts"], "dst": ["tag:duckdb-sap-gw:9494"] } ]
 ```
 
-Peers attach as shown in `erpl-tunnel-import` ("A DuckDB published on a tailnet"). They need no SAP account, SDK
+Peers attach as shown in `quack-tunnel-import` ("A DuckDB published on a tailnet"). They need no SAP account, SDK
 or route to SAP — every query runs as `ERPL_GATEWAY`.
 
 ## SSH reverse tunnel
@@ -84,10 +84,10 @@ SELECT tunnel_id, direction, local_port, remote_port, status FROM tunnels();
 - Which SAP user and authorizations does a peer's query run with? Which other secrets and files can that process
   reach? (gotcha 1)
 - Who may reach it: an ACL on the gateway's role tag with an explicit source (mesh); `GatewayPorts` and firewall
-  (SSH). Never `tag:erpl-tunnel`.
+  (SSH). Never `tag:quack-tunnel`.
 - Is the SSH server the one you mean? Pin its host key with `host_key_fingerprint` on the secret (see
-  `erpl-tunnel-setup`); without it `tunnel_export` warns that the key was not verified.
+  `quack-tunnel-setup`); without it `tunnel_export` warns that the key was not verified.
 - How is it stopped: `PRAGMA tunnel_close(<id>);` stops accepting immediately.
 
-See also: `erpl-tunnel-setup`, `erpl-tunnel-import`, `erpl-tunnel-operate`. Serving data as REST or MCP instead of
+See also: `quack-tunnel-setup`, `quack-tunnel-import`, `quack-tunnel-operate`. Serving data as REST or MCP instead of
 the DuckDB protocol, with per-endpoint auth: the flapi plugin (`flapi-rest`, `flapi-mcp`, `flapi-auth`).

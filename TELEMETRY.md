@@ -1,6 +1,6 @@
-# erpl_tunnel Telemetry
+# quack_tunnel Telemetry
 
-`erpl_tunnel` collects **anonymous, privacy-preserving usage telemetry** so we can
+`quack_tunnel` collects **anonymous, privacy-preserving usage telemetry** so we can
 see which backends and functions are used, on which platforms, and where they fail —
 and prioritise accordingly. It is **on by default** and **trivial to turn off**.
 
@@ -44,7 +44,7 @@ per-connection path), so heavy use produces O(1) telemetry, not a firehose.
 
 ### Envelope (attached to every event)
 
-`product` (`erpl_tunnel`), `product_version` (CalVer, e.g. `2026.07.24`),
+`product` (`quack_tunnel`), `product_version` (CalVer, e.g. `2026.07.24`),
 `product_edition` (`oss`), `telemetry_schema` (`2`), `duckdb_version`, `os`, `arch`,
 `platform`, `is_ci`, `is_container`, a per-process `$session_id`, and — once
 associated — the `deployment` group. `distinct_id` is the SHA-256 of a machine id: a
@@ -54,7 +54,7 @@ associated — the `deployment` group. `distinct_id` is the SHA-256 of a machine
 
 | Event | When | Properties (beyond the envelope) |
 |---|---|---|
-| `extension_loaded` | the `erpl_tunnel` extension loads | — |
+| `extension_loaded` | the `quack_tunnel` extension loads | — |
 | `function_executed` | a tunnel function is called — **aggregated** per function per session | `function_name` (one of `tunnel_create`, `tunnel_close`, `tunnel_close_all`, `tunnels`, `tunnel_peers`, `tunnel_self`, `tunnel_mesh_activate`), `call_count`, `duration_ms_p50` |
 | `feature_used` | `tunnel_create` is called | `feature` = `tunnel_create`, `backend` ∈ {`ssh`, `tailscale`, `netbird`} |
 

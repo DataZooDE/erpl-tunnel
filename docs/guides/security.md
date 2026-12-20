@@ -1,6 +1,6 @@
 # Security notes
 
-What `erpl_tunnel` does to keep you safe, and what to be aware of.
+What `quack_tunnel` does to keep you safe, and what to be aware of.
 
 ## Local listener binds loopback
 

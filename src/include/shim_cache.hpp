@@ -5,7 +5,7 @@
 // Windows cannot delete a loaded DLL, so the shim lives in a content-addressed
 // cache (<root>\<hash>\ts_shim.dll) that is reused across processes. That cache
 // directory may have been created, or be writable, by someone else (an
-// erpl_tunnel_shim_directory under ProgramData, for example). A cached file is
+// quack_tunnel_shim_directory under ProgramData, for example). A cached file is
 // therefore never trusted: its bytes are compared with the blob embedded in this
 // extension, a mismatching file is replaced atomically (temp file in the same
 // directory, verified, renamed over), and the file is handed back still open, so
@@ -20,7 +20,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace erpl_tunnel {
+namespace quack_tunnel {
 
 struct ShimFileError : std::runtime_error {
     using std::runtime_error::runtime_error;
@@ -65,7 +65,7 @@ VerifiedShimFile PlaceVerifiedShim(const std::string &dir, const std::string &fi
 
 void CloseVerifiedShim(VerifiedShimFile &file);
 
-// The value of erpl_tunnel_shim_directory must be empty (= the platform default)
+// The value of quack_tunnel_shim_directory must be empty (= the platform default)
 // or an absolute path: a relative one would be resolved against whatever the
 // working directory is at the first mesh activation. POSIX: "/...". Windows:
 // "X:\..." or "X:/...", or a UNC path "\\server\share\..."; the drive-relative
@@ -88,7 +88,7 @@ inline bool IsAbsoluteShimDirectory(const std::string &dir) {
 }
 
 #if !defined(_WIN32)
-// erpl_tunnel_shim_directory on Unix: the shim is written there and loaded from
+// quack_tunnel_shim_directory on Unix: the shim is written there and loaded from
 // there (macOS by path), so nobody else may be able to swap files in it. Opens the
 // directory with O_DIRECTORY|O_NOFOLLOW and checks it with fstat: it must be a
 // real directory (not a symlink), owned by this process's effective user or root,
@@ -97,7 +97,7 @@ inline bool IsAbsoluteShimDirectory(const std::string &dir) {
 void CheckShimDirectoryIsSafe(const std::string &dir);
 #else
 // Create <root>\<name> (the content-addressed shim directory under a user-supplied
-// erpl_tunnel_shim_directory) with a protected DACL granting full control to this
+// quack_tunnel_shim_directory) with a protected DACL granting full control to this
 // user, SYSTEM and Administrators only, so that other users of a shared root
 // cannot plant files in it. An existing directory is adopted only if it is a plain
 // directory (no junction/symlink) owned by this user, SYSTEM or Administrators;
@@ -106,4 +106,4 @@ void CheckShimDirectoryIsSafe(const std::string &dir);
 std::string MakePrivateShimSubdirectory(const std::string &root, const std::string &name);
 #endif
 
-} // namespace erpl_tunnel
+} // namespace quack_tunnel

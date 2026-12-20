@@ -1,4 +1,4 @@
-module github.com/DataZooDE/erpl-tunnel/shim/ts
+module github.com/DataZooDE/quack-tunnel/shim/ts
 
 go 1.26.4
 
@@ -9,7 +9,7 @@ require (
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
-	github.com/DataZooDE/erpl-tunnel/shim/meshpair v0.0.0
+	github.com/DataZooDE/quack-tunnel/shim/meshpair v0.0.0
 	github.com/akutz/memconn v0.1.0 // indirect
 	github.com/alexbrainman/sspi v0.0.0-20231016080023-1a75b4708caa // indirect
 	github.com/coder/websocket v1.8.12 // indirect
@@ -53,4 +53,4 @@ require (
 	gvisor.dev/gvisor v0.0.0-20260224225140-573d5e7127a8 // indirect
 )
 
-replace github.com/DataZooDE/erpl-tunnel/shim/meshpair => ../meshpair
+replace github.com/DataZooDE/quack-tunnel/shim/meshpair => ../meshpair

@@ -9,9 +9,9 @@
 #include "ssh_host_key.hpp"
 #include "duckdb/parser/keyword_helper.hpp"
 #include "telemetry.hpp"
-#include "erpl_tunnel_banner.hpp"
+#include "quack_tunnel_banner.hpp"
 
-#ifdef ERPL_TUNNEL_HAS_MESH
+#ifdef QUACK_TUNNEL_HAS_MESH
 #include "mesh_backend.hpp"
 #endif
 
@@ -80,7 +80,7 @@ string TunnelExport(ClientContext &context, const FunctionParameters &parameters
             "CREATE SECRET ts (TYPE tunnel, backend 'tailscale', auth_key '…', hostname '…');");
     }
 
-#ifdef ERPL_TUNNEL_HAS_MESH
+#ifdef QUACK_TUNNEL_HAS_MESH
     auto mesh_kind = SecretMeshKind(context, secret_name);
     if (mesh_kind != MeshKind::None) {
         if (!remote_host.empty()) {
@@ -131,7 +131,7 @@ string TunnelExport(ClientContext &context, const FunctionParameters &parameters
 }
 
 static PragmaFunction MakeExportPragma(const char *name) {
-    auto pragma = PragmaFunction::PragmaCall(name, DATAZOO_GUARD(ERPL_TUNNEL_BANNER, TunnelExport), {});
+    auto pragma = PragmaFunction::PragmaCall(name, DATAZOO_GUARD(QUACK_TUNNEL_BANNER, TunnelExport), {});
     duckdb_compat::AddNamedParameter(pragma, "secret", LogicalType::VARCHAR);
     duckdb_compat::AddNamedParameter(pragma, "local_port", LogicalType::INTEGER);
     duckdb_compat::AddNamedParameter(pragma, "local_host", LogicalType::VARCHAR);

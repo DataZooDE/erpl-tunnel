@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.5)
 
 # Set extension name here
-set(TARGET_NAME erpl_tunnel)
+set(TARGET_NAME quack_tunnel)
 
 set(EXTENSION_NAME ${TARGET_NAME}_extension)
 set(LOADABLE_EXTENSION_NAME ${TARGET_NAME}_loadable_extension)
@@ -19,7 +19,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 #   both       SSH + both mesh shims (runtime picks one via the single-mesh latch)
 # SSH is always present. Mesh shims are added in later milestones.
 set(MESH_BACKEND "ssh" CACHE STRING "Which transport backends to bundle: ssh|tailscale|netbird|both")
-message(STATUS "erpl_tunnel MESH_BACKEND=${MESH_BACKEND}")
+message(STATUS "quack_tunnel MESH_BACKEND=${MESH_BACKEND}")
 
 # libssh2 (SSH transport) and OpenSSL (libssh2 crypto backend + PostHog telemetry
 # HTTPS client) — both from vcpkg, static triplet → linked into the single artifact.
@@ -92,7 +92,7 @@ set(EXTENSION_SOURCES
 # --- Mesh backends: Unix-only (Go c-shared shims use socketpair/AF_UNIX + dlopen) --
 # The mesh C++ (mesh_loader/backend/forwarder/peers_json) and the Go shims compile
 # only on glibc Linux + macOS. On Windows/musl the extension is SSH-only, and none of
-# the mesh code is compiled — guarded by ERPL_TUNNEL_HAS_MESH in the base sources.
+# the mesh code is compiled — guarded by QUACK_TUNNEL_HAS_MESH in the base sources.
 set(MESH_BLOB_SOURCES "")
 set(MESH_DEFINES "")
 
@@ -136,7 +136,7 @@ if(MESH_WANTED)
     if(NOT PREBUILT_BINARY)
         list(APPEND EXTENSION_SOURCES duckdb/third_party/yyjson/yyjson.cpp)
     endif()
-    list(APPEND MESH_DEFINES ERPL_TUNNEL_HAS_MESH)
+    list(APPEND MESH_DEFINES QUACK_TUNNEL_HAS_MESH)
     # Bootstrap a new-enough Go (system Go if adequate, else a pinned download).
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/bootstrap_go.cmake)
 endif()

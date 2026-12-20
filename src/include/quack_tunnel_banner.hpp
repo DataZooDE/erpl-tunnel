@@ -8,6 +8,6 @@
 // template argument, and every guarded translation unit should annotate errors
 // against the same object rather than a per-TU copy.
 //
-// Defined in tunnel_extension.cpp, next to ERPL_TUNNEL_VERSION — the version is
+// Defined in tunnel_extension.cpp, next to QUACK_TUNNEL_VERSION — the version is
 // bumped there on release and the banner picks it up automatically.
-extern const datazoo::BannerInfo ERPL_TUNNEL_BANNER;
+extern const datazoo::BannerInfo QUACK_TUNNEL_BANNER;

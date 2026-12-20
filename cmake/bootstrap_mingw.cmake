@@ -40,9 +40,9 @@ if(NOT MINGW_CC)
                         ERROR_QUIET RESULT_VARIABLE _erpl_rc)
         if(_erpl_rc EQUAL 0 AND _erpl_triple MATCHES "mingw")
             set(MINGW_CC "${_erpl_mingw_candidate}" CACHE FILEPATH "" FORCE)
-            message(STATUS "erpl_tunnel: using mingw-w64 gcc ${MINGW_CC} (${_erpl_triple})")
+            message(STATUS "quack_tunnel: using mingw-w64 gcc ${MINGW_CC} (${_erpl_triple})")
         else()
-            message(STATUS "erpl_tunnel: ignoring ${_erpl_mingw_candidate} — not a mingw toolchain (${_erpl_triple})")
+            message(STATUS "quack_tunnel: ignoring ${_erpl_mingw_candidate} — not a mingw toolchain (${_erpl_triple})")
         endif()
     endif()
 endif()
@@ -54,14 +54,14 @@ endif()
 if(NOT MINGW_CC)
     if(ERPL_REQUIRE_MESH)
         message(FATAL_ERROR
-            "erpl_tunnel: MESH_BACKEND=${MESH_BACKEND} needs a mingw-w64 gcc for cgo on Windows, "
+            "quack_tunnel: MESH_BACKEND=${MESH_BACKEND} needs a mingw-w64 gcc for cgo on Windows, "
             "and none was found.\n"
             "  * install one:            msys2 + mingw-w64-x86_64-gcc, or set ERPL_MINGW_CC\n"
             "  * or build SSH-only:      MESH_BACKEND=ssh\n"
             "  * or accept a downgrade:  -DERPL_REQUIRE_MESH=OFF")
     endif()
     message(WARNING
-        "erpl_tunnel: no mingw-w64 gcc found — building SSH-only on this Windows host "
+        "quack_tunnel: no mingw-w64 gcc found — building SSH-only on this Windows host "
         "because ERPL_REQUIRE_MESH=OFF was set. tunnel_peers/tunnel_self will NOT exist "
         "in this artifact.")
     set(MESH_BACKEND "ssh" CACHE STRING "mesh backends to bundle" FORCE)

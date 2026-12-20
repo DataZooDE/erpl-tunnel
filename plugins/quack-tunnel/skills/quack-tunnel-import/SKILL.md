@@ -1,7 +1,7 @@
 ---
-name: erpl-tunnel-import
+name: quack-tunnel-import
 description: >
-  Reaching a remote TCP service from DuckDB through erpl_tunnel: PRAGMA tunnel_import(secret, remote_host,
+  Reaching a remote TCP service from DuckDB through quack_tunnel: PRAGMA tunnel_import(secret, remote_host,
   remote_port, local_port [, timeout, bind_all]) as ssh -L for SSH, Tailscale and NetBird, combining it with an
   erpl sap_rfc secret to reach an SAP system behind a bastion or on a mesh (gateway port 33<sysnr>, ASHOST
   127.0.0.1, message server 36<sysnr>, or GWSERV), reaching Postgres, HTTP or a remote DuckDB via quack ATTACH
@@ -10,7 +10,7 @@ description: >
 user-invocable: false
 ---
 
-# erpl_tunnel — Reaching a Remote Service Cheat Sheet
+# quack_tunnel — Reaching a Remote Service Cheat Sheet
 
 `tunnel_import` binds a local port (127.0.0.1 by default) and forwards it to `remote_host:remote_port` over the
 secret's transport. Anything that can talk to `localhost:<local_port>` then reaches the remote service.
@@ -36,7 +36,7 @@ deprecated alias.
 
 ```sql
 -- check:skip (needs a bastion and an SAP system)
-LOAD erpl_tunnel;
+LOAD quack_tunnel;
 LOAD erpl;
 CREATE SECRET bastion (TYPE tunnel, ssh_host 'bastion.example.com', ssh_user 'jump',
     auth_method 'key', private_key_path '/home/me/.ssh/id_ed25519');
@@ -56,12 +56,12 @@ The erpl skills (`erpl-setup` in the erpl plugin) cover the SAP side.
 
 ## A DuckDB published on a tailnet (quack)
 
-The embedded mesh node carries only erpl_tunnel's own forwards — the host's other sockets (including quack's)
+The embedded mesh node carries only quack_tunnel's own forwards — the host's other sockets (including quack's)
 cannot reach a `100.x` address unless a system Tailscale/NetBird client runs. So bring the peer to loopback first:
 
 ```sql
 -- check:skip (needs a mesh peer)
-LOAD erpl_tunnel;
+LOAD quack_tunnel;
 PRAGMA tunnel_import(secret = 'ts', remote_host = '<peer mesh_ip>', remote_port = 9494, local_port = 19494);
 INSTALL quack; LOAD quack;
 ATTACH 'quack:127.0.0.1:19494' AS remote (TYPE quack, TOKEN '…');
@@ -83,4 +83,4 @@ SELECT * FROM tunnel_self(secret = 'ts');                                       
 
 Filter peers by tag or a naming convention (`hostname` per role) and import from the chosen `mesh_ip`.
 
-See also: `erpl-tunnel-setup`, `erpl-tunnel-export`, `erpl-tunnel-operate`.
+See also: `quack-tunnel-setup`, `quack-tunnel-export`, `quack-tunnel-operate`.

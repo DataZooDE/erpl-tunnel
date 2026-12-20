@@ -15,7 +15,7 @@
 # Run for both orders to prove the latch is symmetric.
 set -uo pipefail
 
-EXT="${1:?path to erpl_tunnel.duckdb_extension (MESH_BACKEND=both) required}"
+EXT="${1:?path to quack_tunnel.duckdb_extension (MESH_BACKEND=both) required}"
 DUCKDB_BIN="${2:-${DUCKDB_BIN:-$(command -v duckdb)}}"
 [[ -f "$EXT" ]] || { echo "FAIL: extension not found: $EXT"; exit 2; }
 

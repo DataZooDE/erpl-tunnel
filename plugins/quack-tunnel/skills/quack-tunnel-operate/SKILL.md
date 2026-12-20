@@ -1,7 +1,7 @@
 ---
-name: erpl-tunnel-operate
+name: quack-tunnel-operate
 description: >
-  Operating and troubleshooting erpl_tunnel: listing tunnels with tunnels() (direction, backend, bind_addr,
+  Operating and troubleshooting quack_tunnel: listing tunnels with tunnels() (direction, backend, bind_addr,
   status), closing them with tunnel_close / tunnel_close_all, and fixing common failures — secret not found, SSH
   agent auth, port in use, Tailscale control-plane timeouts and untagged nodes, Headscale DERP over plain HTTP,
   NetBird default-drop firewall (NB_FORCE_USERSPACE_FIREWALL), export with nothing listening, GatewayPorts, quack
@@ -10,13 +10,13 @@ description: >
 user-invocable: false
 ---
 
-# erpl_tunnel — Operations & Troubleshooting Cheat Sheet
+# quack_tunnel — Operations & Troubleshooting Cheat Sheet
 
 ## Status and cleanup
 
 ```sql
 -- check:offline
-LOAD erpl_tunnel;
+LOAD quack_tunnel;
 SELECT tunnel_id, backend, direction, remote_host, remote_port, local_port, bind_addr, status FROM tunnels();
 ```
 
@@ -40,7 +40,7 @@ Tunnels live as long as the DuckDB process.
 | `Invalid host_key_fingerprint` | MD5 or truncated value | The `SHA256:…` form `ssh-keygen -lf` prints |
 | `local port N is already in use` (mesh) / `Failed to bind to port N…` in `tunnels().status` (SSH) | Port taken | Another `local_port`, and re-point the client (SAP: `GWSERV`) |
 | `tsnet.Up: context deadline exceeded` | Control server unreachable | Check `control_url`; from a container `127.0.0.1` is the container |
-| Tailscale registration refused, or tags missing | `tag:erpl-tunnel` (or a role tag) not owned in `tagOwners` / not on the key | Own the tags, regenerate the key with them; check `tunnel_self(...).tags` |
+| Tailscale registration refused, or tags missing | `tag:quack-tunnel` (or a role tag) not owned in `tagOwners` / not on the key | Own the tags, regenerate the key with them; check `tunnel_self(...).tags` |
 | Enrolled but no traffic (Headscale) | Embedded DERP is plain HTTP | Same-subnet direct connections work; front Headscale with TLS |
 | NetBird `Connected` but nothing flows | Default-drop iptables firewall without `ip_set_hash_net` | `NB_FORCE_USERSPACE_FIREWALL=true` in the process environment |
 | NetBird `groups` has no effect | Groups come from the setup key | Set groups on the key |
@@ -57,7 +57,7 @@ Tunnels live as long as the DuckDB process.
 Anonymous usage telemetry (no hosts, credentials or SQL) is on by default; turn it off with
 `SET erpl_telemetry_enabled = false;` or `DATAZOO_DISABLE_TELEMETRY=1`.
 
-This table follows the erpl-tunnel troubleshooting guide:
-https://github.com/DataZooDE/erpl-tunnel/blob/main/docs/guides/troubleshooting.md
+This table follows the quack-tunnel troubleshooting guide:
+https://github.com/DataZooDE/quack-tunnel/blob/main/docs/guides/troubleshooting.md
 
-See also: `erpl-tunnel-setup`, `erpl-tunnel-import`, `erpl-tunnel-export`.
+See also: `quack-tunnel-setup`, `quack-tunnel-import`, `quack-tunnel-export`.

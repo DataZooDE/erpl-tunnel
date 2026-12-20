@@ -9,7 +9,7 @@
 # Usage: test/integration/zero_dependency.sh <ext.duckdb_extension> [duckdb_version]
 set -euo pipefail
 
-EXT="${1:?path to a RELEASE erpl_tunnel.duckdb_extension required}"
+EXT="${1:?path to a RELEASE quack_tunnel.duckdb_extension required}"
 # Base image whose glibc >= the extension's build floor. Locally we build on a
 # rolling glibc, so archlinux:latest matches; CI builds on manylinux (old glibc)
 # for broad portability, so any glibc distro works there. Override with BASE_IMAGE.
@@ -31,14 +31,14 @@ DUCKDB_BIN="${DUCKDB_BIN:-$(command -v duckdb)}"
 # SQL via a mounted file to avoid nested-quoting hazards.
 QSQL="$(mktemp)"
 cat > "$QSQL" <<'SQL'
-LOAD '/erpl_tunnel.duckdb_extension';
+LOAD '/quack_tunnel.duckdb_extension';
 SELECT count(*) AS active_tunnels FROM tunnels();
 PRAGMA tunnel_close(999);
 SQL
 trap 'rm -f "$QSQL"' EXIT
 
 docker run --rm --network none \
-  -v "$(cd "$(dirname "$EXT")" && pwd)/$(basename "$EXT")":/erpl_tunnel.duckdb_extension:ro \
+  -v "$(cd "$(dirname "$EXT")" && pwd)/$(basename "$EXT")":/quack_tunnel.duckdb_extension:ro \
   -v "$DUCKDB_BIN":/duckdb:ro \
   -v "$QSQL":/q.sql:ro \
   "$BASE_IMAGE" bash -c '

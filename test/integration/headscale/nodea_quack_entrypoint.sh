@@ -4,7 +4,7 @@
 # that port onto the tailnet with tunnel_export. It then stays alive so node B can
 # query it.
 #
-# Env: TS_AUTHKEY, QUACK_TOKEN. Mounts: /duckdb, /erpl_tunnel.duckdb_extension,
+# Env: TS_AUTHKEY, QUACK_TOKEN. Mounts: /duckdb, /quack_tunnel.duckdb_extension,
 # /exts (a DuckDB extension directory already containing quack).
 set -e
 
@@ -18,7 +18,7 @@ cat >&9 <<SQL
 SET extension_directory='/exts';
 LOAD httpfs;
 LOAD quack;
-LOAD '/erpl_tunnel.duckdb_extension';
+LOAD '/quack_tunnel.duckdb_extension';
 CREATE TABLE observations AS SELECT * FROM (VALUES (1,'alpha'),(2,'beta'),(3,'gamma')) t(id,name);
 CREATE SECRET a (TYPE tunnel, backend 'tailscale', auth_key '${TS_AUTHKEY}',
     control_url 'http://headscale:8080', hostname 'erpl-node-a',

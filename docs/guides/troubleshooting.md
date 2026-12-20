@@ -1,4 +1,4 @@
-# Troubleshooting `erpl_tunnel`
+# Troubleshooting `quack_tunnel`
 
 Real problems you may hit, with the fix. Grouped by symptom.
 
@@ -47,8 +47,8 @@ candidates) and don't need DERP — that's how the data-plane test works. For re
 cross-NAT use, front Headscale with TLS.
 
 **Node shows no tags in the admin console** — tags are granted by the control
-plane from the **auth key**, not by the client. `erpl_tunnel` advertises
-`tag:erpl-tunnel` plus the secret's `tags`, but an untagged key produces an
+plane from the **auth key**, not by the client. `quack_tunnel` advertises
+`tag:quack-tunnel` plus the secret's `tags`, but an untagged key produces an
 untagged node and no error. Add `tagOwners` entries for the tags, regenerate the
 auth key **with those tags selected**, and re-enrol. Check what was actually
 granted with `SELECT tags FROM tunnel_self(secret = 'ts');` — that is the control
@@ -140,19 +140,19 @@ whichever one is in force.
 **`failed to load the Tailscale shim: … failed to map segment from shared object`**
 — the shim is extracted to `/tmp` and loaded from there, and this host mounts
 `/tmp` `noexec`. Point the extension at an exec-allowed directory before the first
-mesh use: `SET GLOBAL erpl_tunnel_shim_directory = '/var/lib/myapp/shims';` (it
+mesh use: `SET GLOBAL quack_tunnel_shim_directory = '/var/lib/myapp/shims';` (it
 must exist and be writable; `0700` is best). See
 [where the shim is loaded from](one-mesh-per-process.md#where-the-shim-is-loaded-from).
 
 **`could not use the mesh shim directory '<dir>'`** — the directory named by
-`erpl_tunnel_shim_directory` does not exist, is a symlink, is owned by another
+`quack_tunnel_shim_directory` does not exist, is a symlink, is owned by another
 user, or is writable by group/others without the sticky bit. The message says
 which. Use a real directory owned by the DuckDB user: `chmod 700 <dir>`.
 
 **`could not create temp file for the mesh shim in '<dir>'`** — the directory is
 not writable by the DuckDB process. The message ends with the OS reason.
 
-**`erpl_tunnel_shim_directory must be an absolute path`** — give the full path;
+**`quack_tunnel_shim_directory must be an absolute path`** — give the full path;
 a relative one would depend on the working directory at activation time.
 
 ## Windows
@@ -171,11 +171,11 @@ extension (left by a damaged write, or placed there by someone else) and the
 extension could not overwrite it: the directory is read-only for this user, or
 another process holds the file open. The bad file is never loaded. Find out who
 put it there, delete it (or the whole `<hash>` directory) and activate again;
-consider a private `erpl_tunnel_shim_directory`.
+consider a private `quack_tunnel_shim_directory`.
 
 **Antivirus quarantines the shim, or first activation is slow** — the mesh shim is
 written to
-`%LOCALAPPDATA%\DataZoo\erpl-tunnel\shims\<hash>\{ts,nb}_shim.dll` and loaded
+`%LOCALAPPDATA%\DataZoo\quack-tunnel\shims\<hash>\{ts,nb}_shim.dll` and loaded
 from there. It is a large unsigned DLL, so a first-load scan can take a few
 seconds, and aggressive enterprise policies may quarantine it. Allowlist that
 path. Deleting the directory is safe when DuckDB is not running — it is recreated
@@ -192,7 +192,7 @@ with `SELECT function_name FROM duckdb_functions() WHERE function_name LIKE
 ## Loading / building
 
 **`did not contain the expected entrypoint function`** — DuckDB derives the entrypoint
-from the extension **filename**. The file must be named `erpl_tunnel.duckdb_extension`
+from the extension **filename**. The file must be named `quack_tunnel.duckdb_extension`
 (not, say, `ext.duckdb_extension`).
 
 **`Tunnel: … is active in this DuckDB process; … cannot be loaded`** — you tried to use

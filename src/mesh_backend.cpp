@@ -15,7 +15,7 @@
 #include "yyjson.hpp"
 
 #include <vector>
-#include "erpl_tunnel_banner.hpp"
+#include "quack_tunnel_banner.hpp"
 
 using namespace duckdb_yyjson; // NOLINT
 
@@ -173,7 +173,7 @@ using MeshPeerRow = MeshPeer;
 
 std::string ShimDirectorySetting(ClientContext &context) {
     Value value;
-    if (context.TryGetCurrentSetting("erpl_tunnel_shim_directory", value) && !value.IsNull()) {
+    if (context.TryGetCurrentSetting("quack_tunnel_shim_directory", value) && !value.IsNull()) {
         return value.ToString();
     }
     return std::string();
@@ -331,7 +331,7 @@ void MeshPeersEmit(ClientContext &, TableFunctionInput &data_p, DataChunk &outpu
 }
 
 TableFunction MakeMeshTableFunction(const char *name, table_function_bind_t bind) {
-    TableFunction fn(name, {}, DATAZOO_GUARD(ERPL_TUNNEL_BANNER, MeshPeersEmit), bind);
+    TableFunction fn(name, {}, DATAZOO_GUARD(QUACK_TUNNEL_BANNER, MeshPeersEmit), bind);
     duckdb_compat::AddNamedParameter(fn, "secret", LogicalType::VARCHAR);
     return fn;
 }
@@ -355,16 +355,16 @@ string MeshActivate(ClientContext &context, const FunctionParameters &parameters
 
 PragmaFunction CreateMeshActivatePragma() {
     return PragmaFunction::PragmaCall("tunnel_mesh_activate",
-                                      DATAZOO_GUARD(ERPL_TUNNEL_BANNER, MeshActivate),
+                                      DATAZOO_GUARD(QUACK_TUNNEL_BANNER, MeshActivate),
                                       {LogicalType::VARCHAR});
 }
 
 TableFunction CreateTunnelPeersFunction() {
-    return MakeMeshTableFunction("tunnel_peers", DATAZOO_GUARD(ERPL_TUNNEL_BANNER, TunnelPeersBind));
+    return MakeMeshTableFunction("tunnel_peers", DATAZOO_GUARD(QUACK_TUNNEL_BANNER, TunnelPeersBind));
 }
 
 TableFunction CreateTunnelSelfFunction() {
-    return MakeMeshTableFunction("tunnel_self", DATAZOO_GUARD(ERPL_TUNNEL_BANNER, TunnelSelfBind));
+    return MakeMeshTableFunction("tunnel_self", DATAZOO_GUARD(QUACK_TUNNEL_BANNER, TunnelSelfBind));
 }
 
 } // namespace duckdb

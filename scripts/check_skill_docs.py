@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 """scripts/check_skill_docs.py -- keep the Claude Code plugin honest (offline, no network).
 
-Checks plugins/erpl-tunnel/ and README.md against a built extension:
+Checks plugins/quack-tunnel/ and README.md against a built extension:
 
 1. Every `tunnel_*` name used in a backtick span, in call syntax `name(`, after PRAGMA, or in a SKILL.md
    frontmatter is a registered function or pragma (`duckdb_functions()`), or listed with a reason in
    scripts/doc_snippets/allowed_names.txt.
-2. Every backticked `erpl-tunnel-*` skill the plugin or README names exists under plugins/erpl-tunnel/skills.
+2. Every backticked `quack-tunnel-*` skill the plugin or README names exists under plugins/quack-tunnel/skills.
 3. Fence markers (first line of a ```sql fence):
      `-- check:offline`  the whole fence runs and must succeed;
      `-- check:skip …`   the fence is ignored (needs a network, a mesh account, an SSH server);
      no marker           only its CREATE SECRET … TYPE tunnel/ssh_tunnel statements run (nothing connects).
    A CREATE SECRET statement is taken to end at the first `);`.
-4. plugins/erpl-tunnel/.claude-plugin/plugin.json `version` equals packaging/description.yml `version`.
+4. plugins/quack-tunnel/.claude-plugin/plugin.json `version` equals packaging/description.yml `version`.
 
 Needs a mesh-enabled build (MESH_BACKEND=both): the skills name tunnel_peers / tunnel_self /
 tunnel_mesh_activate, which SSH-only builds do not register.
 
 Usage: python3 scripts/check_skill_docs.py [--duckdb CMD] [--preamble SQL]
-Default: build/release/duckdb with `LOAD '<build>/erpl_tunnel.duckdb_extension'`. Exit 0 clean, 1 on FAIL or
+Default: build/release/duckdb with `LOAD '<build>/quack_tunnel.duckdb_extension'`. Exit 0 clean, 1 on FAIL or
 STALE, 2 when DuckDB cannot run.
 """
 import argparse
@@ -31,9 +31,9 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLUGIN = "plugins/erpl-tunnel"
+PLUGIN = "plugins/quack-tunnel"
 ALLOWED = os.path.join(REPO, "scripts", "doc_snippets", "allowed_names.txt")
-EXT = os.path.join(REPO, "build", "release", "extension", "erpl_tunnel", "erpl_tunnel.duckdb_extension")
+EXT = os.path.join(REPO, "build", "release", "extension", "quack_tunnel", "quack_tunnel.duckdb_extension")
 
 FENCE_RE = re.compile(r"^```[ \t]*([A-Za-z0-9_+-]*)[ \t]*$")
 NAME = r"tunnel_[a-z0-9_]*[a-z0-9]"
@@ -41,7 +41,7 @@ SPAN_RE = re.compile(r"`([^`\n]*)`")
 NAME_RE = re.compile(r"\b(" + NAME + r")\b", re.IGNORECASE)
 CALL_RE = re.compile(r"(?:\b(AS|SECRET|TABLE|VIEW)\s+)?\b(" + NAME + r")\s*\(", re.IGNORECASE)
 PRAGMA_RE = re.compile(r"\bPRAGMA\s+(" + NAME + r")\b", re.IGNORECASE)
-SKILL_RE = re.compile(r"^erpl-tunnel-[a-z0-9-]+$")
+SKILL_RE = re.compile(r"^quack-tunnel-[a-z0-9-]+$")
 SECRET_RE = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:PERSISTENT\s+|TEMPORARY\s+)?SECRET\b.*?\);",
                        re.IGNORECASE | re.DOTALL)
 

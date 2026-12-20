@@ -1,7 +1,7 @@
 #include "tunnel_manager.hpp"
 #include "tunnel_connection.hpp"
 #include "tunnel_secret.hpp"
-#ifdef ERPL_TUNNEL_HAS_MESH
+#ifdef QUACK_TUNNEL_HAS_MESH
 #include "mesh_backend.hpp"
 #include "mesh_forwarder.hpp"
 #endif
@@ -99,7 +99,7 @@ int64_t TunnelManager::CreateTunnel(const TunnelAuthParams &auth_params,
     }
 }
 
-#ifdef ERPL_TUNNEL_HAS_MESH
+#ifdef QUACK_TUNNEL_HAS_MESH
 int64_t TunnelManager::CreateMeshTunnel(std::shared_ptr<MeshBackend> backend,
                                         const string &remote_host, int remote_port, int local_port,
                                         int timeout_seconds, bool bind_all) {
@@ -115,7 +115,7 @@ int64_t TunnelManager::CreateMeshTunnel(std::shared_ptr<MeshBackend> backend,
 }
 #endif
 
-#ifdef ERPL_TUNNEL_HAS_MESH
+#ifdef QUACK_TUNNEL_HAS_MESH
 int64_t TunnelManager::CreateMeshExport(std::shared_ptr<MeshBackend> backend, int mesh_port,
                                         const string &local_host, int local_port) {
     int64_t tunnel_id = GenerateTunnelId();

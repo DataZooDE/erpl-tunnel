@@ -21,7 +21,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HS="$HERE/headscale"
-EXT="${1:?path to a RELEASE erpl_tunnel.duckdb_extension (tailscale/both) required}"
+EXT="${1:?path to a RELEASE quack_tunnel.duckdb_extension (tailscale/both) required}"
 DUCKDB_BIN="${2:-${DUCKDB_BIN:-$(command -v duckdb)}}"
 BASE_IMAGE="${BASE_IMAGE:-archlinux:latest}"   # glibc must match the extension build
 LOCAL_PORT=9500
@@ -65,7 +65,7 @@ echo "== 4+5. node A container: enroll, tunnel to B:8000, fetch through the tunn
 # is a mounted script (avoids nested-quoting hazards); control_url=http://headscale:8080.
 set +e
 OUT="$(docker run --rm --name erpl-node-a --network "$NET" \
-  -v "$EXT":/erpl_tunnel.duckdb_extension:ro \
+  -v "$EXT":/quack_tunnel.duckdb_extension:ro \
   -v "$DUCKDB_BIN":/duckdb:ro \
   -v "$HS/nodea_entrypoint.sh":/nodea.sh:ro \
   -e TS_AUTHKEY="$KEY" -e B_IP="$B_IP" \
