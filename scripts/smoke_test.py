@@ -31,7 +31,7 @@ import zipfile
 
 # ── Per-repo configuration ───────────────────────────────────────────────────
 # The only two values that change between repositories.
-EXTENSION_NAME = "erpl_tunnel"
+EXTENSION_NAME = "quack_tunnel"
 
 # A function that must exist and be callable with no network, no credentials
 # and no external service. Loading proves the shared object resolves; it does

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `erpl_tunnel` are documented here. Versions follow
+All notable changes to `quack_tunnel` *(formerly `erpl_tunnel`)* are documented here. Versions follow
 `vYYYY.MM.DD` (the date the binary set was cut). Same-day re-cuts append `.N`.
 
 Binaries are self-distributed via [get.erpl.io](http://get.erpl.io) for
@@ -8,8 +8,8 @@ Binaries are self-distributed via [get.erpl.io](http://get.erpl.io) for
 and `{linux_amd64, linux_arm64, osx_arm64, windows_amd64} × {DuckDB v2.0.1}`. Install with:
 
 ```sql
-INSTALL erpl_tunnel FROM 'http://get.erpl.io';
-LOAD erpl_tunnel;
+INSTALL quack_tunnel FROM 'http://get.erpl.io';
+LOAD quack_tunnel;
 ```
 
 DuckDB must be started with `-unsigned` (or `allow_unsigned_extensions`) — the
@@ -18,6 +18,16 @@ platform carries all three backends. musl and wasm are **not published** — bui
 from source if you need them (musl is SSH-only).
 
 ## Unreleased
+
+### Changed
+
+- **Renamed `erpl_tunnel` → `quack_tunnel` (`DataZooDE/quack-tunnel`).** Extension name, C++ header/namespace,
+  Go shim modules, Claude Code plugin (`plugins/quack-tunnel/`), always-advertised Tailscale tag
+  (`tag:erpl-tunnel` → **`tag:quack-tunnel`**), shim-cache directory (`DataZoo/erpl-tunnel/shims` →
+  `DataZoo/quack-tunnel/shims`), and setting `erpl_tunnel_shim_directory` → **`quack_tunnel_shim_directory`**
+  have all been renamed. All SQL functions, pragmas, secret types (`TYPE tunnel`, `TYPE ssh_tunnel`), and
+  `erpl_telemetry_enabled` are unchanged. On `http://get.erpl.io`, `erpl_tunnel` serves a redirect stub pointing
+  to `quack_tunnel`.
 
 ### Fixed
 

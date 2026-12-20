@@ -2,7 +2,7 @@
 # being linked through a STATIC library, and can MSVC's link.exe consume an object
 # produced by mingw's assembler?
 #
-# Why this exists: erpl_tunnel feeds the same blob source to both the loadable
+# Why this exists: quack_tunnel feeds the same blob source to both the loadable
 # extension (a DLL) and the static extension that ends up inside unittest.exe. An
 # RCDATA resource was tried first and does NOT survive the static path — nothing
 # references the .res symbolically, so the linker never pulls it in, and the result

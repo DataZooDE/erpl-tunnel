@@ -49,7 +49,7 @@ no Go toolchain and no mesh daemon installed.
 - **Windows shim cache.** A loaded DLL cannot be deleted on Windows, so the Unix
   "unlink immediately after mapping" trick is impossible. The shim is instead
   written to a content-addressed per-user cache,
-  `%LOCALAPPDATA%\DataZoo\erpl-tunnel\shims\<hash>\{ts,nb}_shim.dll`, and
+  `%LOCALAPPDATA%\DataZoo\quack-tunnel\shims\<hash>\{ts,nb}_shim.dll`, and
   reused across runs. Deliberately not `%TEMP%`: writing an executable there and
   immediately loading it is the canonical dropper pattern that endpoint protection
   blocks, and `%LOCALAPPDATA%` is already per-user ACL'd (which is what NFR-5

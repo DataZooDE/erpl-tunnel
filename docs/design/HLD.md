@@ -1,4 +1,4 @@
-# High-Level Design — `erpl-tunnel`
+# High-Level Design — `quack-tunnel`
 
 > Architecture (arc42) for a zero-dependency DuckDB extension that tunnels
 > raw TCP over **SSH**, **Tailscale**, or **NetBird**.
@@ -15,7 +15,7 @@
 
 ## 1. Introduction & goals
 
-`erpl-tunnel` extracts erpl's SSH-tunnel module into a standalone DuckDB
+`quack-tunnel` extracts erpl's SSH-tunnel module into a standalone DuckDB
 extension and adds two in-process mesh-VPN backends. A single loadable
 artifact lets a DuckDB instance reach a remote TCP endpoint — the *quack*
 remote protocol, SAP RFC, or HTTP — across NAT/firewalls with one pasted
@@ -53,7 +53,7 @@ credential and no external daemon.
 graph LR
   subgraph host["DuckDB process (glibc)"]
     SQL["SQL / clients<br/>(quack, erpl_rfc, httpfs)"]
-    EXT["erpl_tunnel extension (.so)"]
+    EXT["quack_tunnel extension (.so)"]
     SQL -->|localhost:local_port| LF["local forward listener"]
     LF --- EXT
   end
@@ -87,7 +87,7 @@ app-level metadata services (BRD NG1–NG3).
 
 ```mermaid
 graph TB
-  subgraph ext["erpl_tunnel (.so)  — C++17"]
+  subgraph ext["quack_tunnel (.so)  — C++17"]
     REG["Registration<br/>(secrets, pragmas, table fns)"]
     SECRET["Unified secret model<br/>(TYPE tunnel / ssh_tunnel)"]
     MGR["TunnelManager<br/>(registry: id → Tunnel)"]
@@ -235,13 +235,13 @@ latch records the active `mesh_kind`:
 
 ## 7. Deployment view
 
-- **Artifact:** one `erpl_tunnel.duckdb_extension` per (OS, arch, DuckDB
+- **Artifact:** one `quack_tunnel.duckdb_extension` per (OS, arch, DuckDB
   version, **bundle flag**). Contents: C++ extension + static libssh2/OpenSSL
   + the embedded mesh shim blob(s) selected by `MESH_BACKEND`.
 - **Bundle flag (ADR-012):** `MESH_BACKEND=ssh|tailscale|netbird|both`.
   `ssh` carries **no Go** (smallest, ~parity build). `tailscale`/`netbird`
   embed one shim; `both` embeds two (runtime picks via the latch). All share
-  the single name `erpl_tunnel`.
+  the single name `quack_tunnel`.
 - **Build matrix (cgo → per-target C toolchain):** `linux/amd64`,
   `linux/arm64`, `osx/amd64`, `osx/arm64`, `windows/amd64`. musl and wasm are
   SSH-only (Go cgo `c-shared` needs glibc). Windows landed after BRD NG5/R6 was
@@ -372,7 +372,7 @@ documented for users.
 
 ## 10. Quality requirements (scenarios)
 
-- **Load:** on a bare glibc container, `LOAD erpl_tunnel` succeeds with no
+- **Load:** on a bare glibc container, `LOAD quack_tunnel` succeeds with no
   external package **and no Go mapped into the process** (SSH-only) →
   validates Q1/§8.8/ADR-011.
 - **Cold enroll:** paste key → `tunnel_up`/`tunnel_create` triggers the lazy

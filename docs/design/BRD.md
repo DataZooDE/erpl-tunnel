@@ -1,4 +1,4 @@
-# Business Requirements Document — `erpl-tunnel`
+# Business Requirements Document — `quack-tunnel`
 
 > A zero-dependency DuckDB extension that tunnels arbitrary TCP traffic
 > (DuckDB *quack* remote protocol, SAP RFC, HTTP, …) over **SSH**,
@@ -18,7 +18,7 @@
 ## 1. Executive summary
 
 `erpl` already contains a self-contained SSH-tunnel sub-extension
-(`tunnel/`, DuckDB extension name `erpl_tunnel`). This project **extracts
+(`tunnel/`, DuckDB extension name `quack_tunnel`). This project **extracts
 that module into a standalone extension** and **extends it with two mesh-VPN
 backends — Tailscale and NetBird** — so that a DuckDB instance can reach a
 remote service (or another DuckDB instance) across NAT/firewalls with a
@@ -92,7 +92,7 @@ individually addressable. Embedding them **in-process** keeps the promise of
 
 ### 3.1 Goals
 
-- **G1** Extract `erpl_tunnel` into a standalone, independently buildable and
+- **G1** Extract `quack_tunnel` into a standalone, independently buildable and
   releasable DuckDB extension with SSH feature parity.
 - **G2** Add a **Tailscale** transport backend (in-process).
 - **G3** Add a **NetBird** transport backend (in-process).
@@ -269,7 +269,7 @@ individually addressable. Embedding them **in-process** keeps the promise of
 
 ## 8. Success metrics / acceptance
 
-- **M1** From a clean machine: `LOAD erpl_tunnel`, paste one key, and reach a
+- **M1** From a clean machine: `LOAD quack_tunnel`, paste one key, and reach a
   remote endpoint in **≤ 3 statements and ≤ 60 s** (mesh cold-enroll
   included), on Linux and macOS.
 - **M2** All three backends carry **quack**, **SAP RFC**, and **HTTP**
@@ -286,7 +286,7 @@ individually addressable. Embedding them **in-process** keeps the promise of
 Happy path (Tailscale):
 
 ```sql
-LOAD erpl_tunnel;
+LOAD quack_tunnel;
 CREATE SECRET ts (TYPE tunnel, backend 'tailscale',
                   auth_key 'tskey-auth-…', tags 'tag:duckdb', ephemeral true);
 PRAGMA tunnel_create(secret = 'ts',
@@ -376,7 +376,7 @@ Error-message bar (illustrative — the *quality* is the requirement):
 
 ## 12. Delivery phasing
 
-- **M1 — Extract & parity.** Standalone `erpl-tunnel` with SSH only; sever
+- **M1 — Extract & parity.** Standalone `quack-tunnel` with SSH only; sever
   erpl_rfc couplings; own `vcpkg.json`; port erpl's docker-compose sshd
   tests; fix loopback bind + agent-auth message + per-connection lifecycle.
   *Exit:* M3 metric (SSH parity) green.

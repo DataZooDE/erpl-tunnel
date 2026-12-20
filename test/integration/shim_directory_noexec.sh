@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# erpl_tunnel_shim_directory on a host whose /tmp is mounted noexec. NO MOCKS.
+# quack_tunnel_shim_directory on a host whose /tmp is mounted noexec. NO MOCKS.
 #
 # Runs the real duckdb + mesh-enabled extension inside an unprivileged user+mount
 # namespace in which /tmp is a fresh noexec tmpfs, then:
 #   1. default (setting empty): the shim is extracted to /tmp and cannot be mapped
 #      executable, so PRAGMA tunnel_mesh_activate fails;
-#   2. erpl_tunnel_shim_directory -> an exec-allowed directory: activation succeeds,
+#   2. quack_tunnel_shim_directory -> an exec-allowed directory: activation succeeds,
 #      and the extracted file is unlinked again after loading (directory is empty).
 #
 # Needs Linux with unprivileged user namespaces (unshare -rm). Skips (exit 0)
@@ -14,7 +14,7 @@
 # Usage: test/integration/shim_directory_noexec.sh <ext.duckdb_extension> [duckdb-bin]
 set -uo pipefail
 
-EXT="${1:?path to erpl_tunnel.duckdb_extension required}"
+EXT="${1:?path to quack_tunnel.duckdb_extension required}"
 DUCKDB_BIN="${2:-${DUCKDB_BIN:-$(command -v duckdb)}}"
 [[ -f "$EXT" ]] || { echo "FAIL: extension not found: $EXT"; exit 2; }
 EXT="$(cd "$(dirname "$EXT")" && pwd)/$(basename "$EXT")"
@@ -54,12 +54,12 @@ else
 fi
 
 # 2. Setting points at an exec-allowed directory: activation succeeds.
-run_noexec "LOAD '$EXT'; SET GLOBAL erpl_tunnel_shim_directory = '$SHIM_DIR'; PRAGMA tunnel_mesh_activate('tailscale');" "$OUT/shimdir.txt"
+run_noexec "LOAD '$EXT'; SET GLOBAL quack_tunnel_shim_directory = '$SHIM_DIR'; PRAGMA tunnel_mesh_activate('tailscale');" "$OUT/shimdir.txt"
 rc=$?
 if [[ $rc -eq 0 ]] && grep -q "Tailscale" "$OUT/shimdir.txt"; then
-  echo "PASS: with erpl_tunnel_shim_directory='$SHIM_DIR' the shim loads despite noexec /tmp"
+  echo "PASS: with quack_tunnel_shim_directory='$SHIM_DIR' the shim loads despite noexec /tmp"
 else
-  echo "FAIL: activation with erpl_tunnel_shim_directory failed (rc=$rc)"; cat "$OUT/shimdir.txt"; exit 1
+  echo "FAIL: activation with quack_tunnel_shim_directory failed (rc=$rc)"; cat "$OUT/shimdir.txt"; exit 1
 fi
 
 # The extracted file must be unlinked again once it is mapped.

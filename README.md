@@ -2,9 +2,17 @@
 [![DuckDB](https://img.shields.io/badge/DuckDB-1.5%2B-green.svg)](https://duckdb.org)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)]()
 
-# ERPL Tunnel — reach any TCP service from DuckDB, through SSH or a mesh VPN
+# Quack Tunnel — reach any TCP service from DuckDB, through SSH or a mesh VPN
 
-**`erpl_tunnel` opens a tunnel from your DuckDB session to a service that lives
+> **Formerly `erpl_tunnel`.** All SQL functions, pragmas, secret types (`TYPE tunnel`,
+> `TYPE ssh_tunnel`), and telemetry settings (`erpl_telemetry_enabled`) are unchanged; only
+> the extension name, repository (`DataZooDE/quack-tunnel`), shim-directory setting
+> (`quack_tunnel_shim_directory`), and default Tailscale tag (`tag:quack-tunnel`) changed.
+> - **Community channel:** `erpl_tunnel` is aliased to `quack_tunnel` (`INSTALL erpl_tunnel FROM community; LOAD erpl_tunnel;` transparently loads `quack_tunnel`).
+> - **`http://get.erpl.io` channel:** `erpl_tunnel` serves a redirect stub telling callers to run `INSTALL quack_tunnel FROM community; LOAD quack_tunnel;` (or `INSTALL quack_tunnel FROM 'http://get.erpl.io';`).
+> - **Tailscale ACL change:** the always-advertised node tag is now **`tag:quack-tunnel`** (update `"tagOwners"` from `"tag:erpl-tunnel"` to `"tag:quack-tunnel"`).
+
+**`quack_tunnel` opens a tunnel from your DuckDB session to a service that lives
 behind a firewall or NAT — an SSH bastion, a private HTTP/CSV endpoint, a SAP
 gateway, or another DuckDB — and gives you back a plain `localhost:PORT` to point
 any client at.** Paste one credential, run one `PRAGMA`, and query as if the
@@ -34,8 +42,8 @@ Three transports, one small SQL surface:
 ## 🚀 Install
 
 ```sql
-INSTALL erpl_tunnel FROM 'http://get.erpl.io';
-LOAD erpl_tunnel;
+INSTALL quack_tunnel FROM 'http://get.erpl.io';
+LOAD quack_tunnel;
 ```
 
 Start DuckDB with **`-unsigned`** (or set `allow_unsigned_extensions`) — the
@@ -49,7 +57,7 @@ duckdb -unsigned
 > channel today, covering `{linux_amd64, linux_arm64, osx_amd64, osx_arm64,
 > windows_amd64} × {DuckDB v1.5.6}` — all with the three backends. musl
 > and wasm are **not published**; build from source for those (musl is SSH-only).
-> The community-extensions submission (which would make `INSTALL erpl_tunnel FROM
+> The community-extensions submission (which would make `INSTALL quack_tunnel FROM
 > community` work without `-unsigned`) is still in progress. You can also
 > [build from source](#-build-from-source).
 
@@ -198,24 +206,24 @@ More detail per backend, plus how to get the keys and run your own control serve
 
 ## 🤖 Claude Code plugin
 
-erpl_tunnel ships a [Claude Code](https://claude.com/claude-code) plugin, so an assistant setting up tunnels with
+quack_tunnel ships a [Claude Code](https://claude.com/claude-code) plugin, so an assistant setting up tunnels with
 you knows the secrets, pragmas and failure modes. Install it in any Claude Code session:
 
 ```
-/plugin marketplace add DataZooDE/erpl-tunnel
-/plugin install erpl-tunnel@erpl-tunnel
+/plugin marketplace add DataZooDE/quack-tunnel
+/plugin install quack-tunnel@quack-tunnel
 ```
 
 | Skill | Covers |
 |-------|--------|
-| `erpl-tunnel-setup` | Install, SSH / Tailscale / NetBird secrets, keys and tags, one mesh per process |
-| `erpl-tunnel-import` | Reaching SAP, Postgres, HTTP or a published DuckDB through a tunnel; SAP port mapping; peer discovery |
-| `erpl-tunnel-export` | Publishing a DuckDB (e.g. an SAP gateway) onto a mesh or via SSH reverse tunnel; security checklist |
-| `erpl-tunnel-operate` | `tunnels()`, closing, and the troubleshooting table |
+| `quack-tunnel-setup` | Install, SSH / Tailscale / NetBird secrets, keys and tags, one mesh per process |
+| `quack-tunnel-import` | Reaching SAP, Postgres, HTTP or a published DuckDB through a tunnel; SAP port mapping; peer discovery |
+| `quack-tunnel-export` | Publishing a DuckDB (e.g. an SAP gateway) onto a mesh or via SSH reverse tunnel; security checklist |
+| `quack-tunnel-operate` | `tunnels()`, closing, and the troubleshooting table |
 
 For the SAP side, install the erpl plugin too (`/plugin marketplace add DataZooDE/erpl` →
 `/plugin install erpl@erpl`). `make check-skills` checks the skills against the built extension; to try local
-changes run `claude --plugin-dir ./plugins/erpl-tunnel`.
+changes run `claude --plugin-dir ./plugins/quack-tunnel`.
 
 ## 📖 Reference
 
@@ -293,7 +301,7 @@ CREATE SECRET s (TYPE ssh_tunnel, host '…', port 22, user '…',
     host_key_fingerprint 'SHA256:…');
 
 -- Tailscale (TYPE tunnel, backend 'tailscale')
--- Nodes always advertise tag:erpl-tunnel; `tags` adds more. Tags are GRANTED from
+-- Nodes always advertise tag:quack-tunnel; `tags` adds more. Tags are GRANTED from
 -- the auth key, so an untagged key yields an untagged node (see the guide).
 CREATE SECRET s (TYPE tunnel, backend 'tailscale', auth_key '…',
     hostname '…', tags 'duckdb-export', control_url '' /* empty = Tailscale cloud */,
@@ -342,14 +350,14 @@ to switch meshes. See [the guide](docs/guides/one-mesh-per-process.md).
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `erpl_tunnel_shim_directory` | `''` | Directory the embedded mesh shim is extracted to before it is loaded. Empty: `/tmp` on Linux/macOS, `%LOCALAPPDATA%\DataZoo\erpl-tunnel\shims` on Windows. Set it (`SET GLOBAL …`) before the first mesh use when `/tmp` is mounted `noexec`; absolute path, the directory must exist, be writable and allow executable mappings, and on Linux/macOS be owned by the DuckDB user (or root) and not writable by others. [Details](docs/guides/one-mesh-per-process.md#where-the-shim-is-loaded-from). |
+| `quack_tunnel_shim_directory` | `''` | Directory the embedded mesh shim is extracted to before it is loaded. Empty: `/tmp` on Linux/macOS, `%LOCALAPPDATA%\DataZoo\quack-tunnel\shims` on Windows. Set it (`SET GLOBAL …`) before the first mesh use when `/tmp` is mounted `noexec`; absolute path, the directory must exist, be writable and allow executable mappings, and on Linux/macOS be owned by the DuckDB user (or root) and not writable by others. [Details](docs/guides/one-mesh-per-process.md#where-the-shim-is-loaded-from). |
 | `erpl_telemetry_enabled` | `true` | Anonymous usage telemetry, see [Telemetry](#-telemetry). |
 | `datazoo_banner` | `true` | The once-a-day banner in interactive terminals. |
 
 ## 💬 Feedback
 
-If `erpl_tunnel` misbehaves, does something surprising, or just doesn't do what you
-expected — [open an issue](https://github.com/DataZooDE/erpl-tunnel/issues). Tunnelling
+If `quack_tunnel` misbehaves, does something surprising, or just doesn't do what you
+expected — [open an issue](https://github.com/DataZooDE/quack-tunnel/issues). Tunnelling
 touches SSH configs, mesh backends and firewalls we cannot reproduce here, so a report
 with your setup is genuinely the fastest path to a fix. Every error the extension raises
 ends with that link for exactly this reason.
@@ -369,8 +377,8 @@ keys, ports, or SQL ever leave the machine. Turn it off with
 ## 🛠️ Build from source
 
 ```sh
-git clone --recurse-submodules https://github.com/DataZooDE/erpl-tunnel
-cd erpl-tunnel
+git clone --recurse-submodules https://github.com/DataZooDE/quack-tunnel
+cd quack-tunnel
 make release                    # 'both' (SSH+Tailscale+NetBird); bootstraps Go as needed
 MESH_BACKEND=ssh make release   # SSH-only, no Go — fastest
 ```

@@ -1,5 +1,5 @@
 #
-# Build, test, and deploy the erpl_tunnel DuckDB extension across platforms and
+# Build, test, and deploy the quack_tunnel DuckDB extension across platforms and
 # DuckDB versions. Same flow as erpl / erpl-idoc.
 #
 # NOTE: mesh backends (Tailscale/NetBird) add a Go `c-shared` build step per target
@@ -33,7 +33,7 @@ jobs:
     with:
       duckdb_version: v1.5.6
       ci_tools_version: v1.5-variegata
-      extension_name: erpl_tunnel
+      extension_name: quack_tunnel
       # Matches upstream's default. The older ce613c41 fetches
       # msys2-runtime-3.5.4-2, which msys2 purged from every mirror (all 404), so Windows
       # fails deterministically there (cf. DataZooDE/erpl#115).
@@ -62,7 +62,7 @@ jobs:
     uses: ./.github/workflows/_extension_smoke_test.yml
     with:
       duckdb_version: v1.5.6
-      extension_name: erpl_tunnel
+      extension_name: quack_tunnel
       exclude_archs: 'wasm_mvp;wasm_eh;wasm_threads;windows_amd64_mingw;'
 
   duckdb-v154-deploy:
@@ -78,7 +78,7 @@ jobs:
       # The deploy matrix must come from the build's own ci-tools line: the repo's
       # extension-ci-tools submodule is on v2.0-cyanoptera, which has no osx_amd64.
       ci_tools_version: v1.5-variegata
-      extension_name: erpl_tunnel
+      extension_name: quack_tunnel
       exclude_archs: 'wasm_mvp;wasm_eh;wasm_threads;windows_amd64_mingw;'   # mingw excluded: upstream MSYS2 libtool-2.4.7-4 404 breaks openssl:x64-mingw-static
       deploy_latest: ${{ startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' }}
       # Versioned paths (<name>/vYYYY.MM.DD/...) come ONLY from the tag run. A main
@@ -96,7 +96,7 @@ jobs:
     with:
       duckdb_version: v2.0.1
       ci_tools_version: v2.0-cyanoptera
-      extension_name: erpl_tunnel
+      extension_name: quack_tunnel
       vcpkg_commit: 84bab45d415d22042bd0b9081aea57f362da3f35
       extra_toolchains: 'go'
       reduced_ci_mode: 'disabled'   # build the FULL matrix on PRs too, so the smoke test finds every artifact
@@ -113,7 +113,7 @@ jobs:
     uses: ./.github/workflows/_extension_smoke_test.yml
     with:
       duckdb_version: v2.0.1
-      extension_name: erpl_tunnel
+      extension_name: quack_tunnel
       exclude_archs: 'wasm_mvp;wasm_eh;wasm_threads;windows_amd64_mingw;'
 
   duckdb-v201-deploy:
@@ -126,7 +126,7 @@ jobs:
     with:
       duckdb_version: v2.0.1
       ci_tools_version: v2.0-cyanoptera
-      extension_name: erpl_tunnel
+      extension_name: quack_tunnel
       exclude_archs: 'wasm_mvp;wasm_eh;wasm_threads;windows_amd64_mingw;'
       deploy_latest: ${{ startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' }}
       # Versioned paths come ONLY from the tag run (release deploy race, see the

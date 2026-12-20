@@ -14,7 +14,7 @@ interactive login. You need a NetBird account; the free plan is enough.
 
    | Option | Set it to | Why |
    |---|---|---|
-   | **Name** | e.g. `duckdb erpl_tunnel` | so you can find and revoke it later |
+   | **Name** | e.g. `duckdb quack_tunnel` | so you can find and revoke it later |
    | **Type / Reusable** | **Reusable** | a one-off key is consumed by the first node, so every later session fails to enroll |
    | **Expires in** | your call | the key stops working after this; the secret then needs a new one |
    | **Usage limit** | `0` (unlimited) or a sensible cap | how many peers may enroll with this key |
@@ -133,12 +133,12 @@ conversation happening next to the BW system, not across a WAN. Export the resul
 instead.
 
 **Node A — next to SAP BW.** It needs `erpl` (BICS lives in the same suite),
-`quack`, and `erpl_tunnel`:
+`quack`, and `quack_tunnel`:
 
 ```sql
 INSTALL 'erpl' FROM 'http://get.erpl.io'; LOAD 'erpl';
 INSTALL quack; LOAD quack;
-LOAD erpl_tunnel;
+LOAD quack_tunnel;
 
 CREATE SECRET sap (TYPE sap_rfc,
     ASHOST 'bw.internal', SYSNR '00', CLIENT '100',

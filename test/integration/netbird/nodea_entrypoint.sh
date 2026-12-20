@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs INSIDE node A's container (on the mesh network). Enrolls our extension's
 # NetBird client/embed node, opens a tunnel to node B's HTTP service, and fetches a
-# payload through it. Env: NB_SETUP_KEY, B_IP. Mounts: /duckdb, /erpl_tunnel.duckdb_extension.
+# payload through it. Env: NB_SETUP_KEY, B_IP. Mounts: /duckdb, /quack_tunnel.duckdb_extension.
 set -e
 if ! command -v curl >/dev/null 2>&1; then
   if command -v apt-get >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq curl >/dev/null 2>&1 || true
@@ -12,7 +12,7 @@ PIPE=$(mktemp -u); mkfifo "$PIPE"; exec 9<>"$PIPE"
 /duckdb -unsigned < "$PIPE" > /tmp/a.out 2>&1 &
 
 cat >&9 <<SQL
-LOAD '/erpl_tunnel.duckdb_extension';
+LOAD '/quack_tunnel.duckdb_extension';
 CREATE SECRET a (TYPE tunnel, backend 'netbird', setup_key '${NB_SETUP_KEY}',
     management_url 'http://management:80', hostname 'erpl-node-a',
     state_dir '/tmp/nbstate', ephemeral true);

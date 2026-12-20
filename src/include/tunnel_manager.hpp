@@ -6,7 +6,7 @@
 
 #include "tunnel_handle.hpp"
 #include "ssh_exporter.hpp"
-#ifdef ERPL_TUNNEL_HAS_MESH
+#ifdef QUACK_TUNNEL_HAS_MESH
 #include "mesh_forwarder.hpp"
 #include "mesh_exporter.hpp"
 #endif
@@ -16,7 +16,7 @@
 
 namespace duckdb {
 
-#ifdef ERPL_TUNNEL_HAS_MESH
+#ifdef QUACK_TUNNEL_HAS_MESH
 class MeshBackend; // forward decl for the mesh-tunnel factory
 #endif
 
@@ -38,14 +38,14 @@ public:
                          const string &ssh_user,
                          int timeout_seconds = 60,
                          bool bind_all = false);
-#ifdef ERPL_TUNNEL_HAS_MESH
+#ifdef QUACK_TUNNEL_HAS_MESH
     // Create a tunnel whose transport is a mesh backend (tailscale/netbird). The
     // backend is dialed per connection; shares the tunnel id space with SSH tunnels.
     int64_t CreateMeshTunnel(std::shared_ptr<MeshBackend> backend,
                              const string &remote_host, int remote_port, int local_port,
                              int timeout_seconds = 60, bool bind_all = false);
 #endif
-#ifdef ERPL_TUNNEL_HAS_MESH
+#ifdef QUACK_TUNNEL_HAS_MESH
     // Publish local_host:local_port on the mesh at mesh_port. Shares the tunnel id
     // space with imports, so tunnel_close/tunnels() treat both alike.
     int64_t CreateMeshExport(std::shared_ptr<MeshBackend> backend, int mesh_port,

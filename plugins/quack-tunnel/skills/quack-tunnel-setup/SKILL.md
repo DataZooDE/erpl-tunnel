@@ -1,20 +1,20 @@
 ---
-name: erpl-tunnel-setup
+name: quack-tunnel-setup
 description: >
-  Installing erpl_tunnel and creating its secrets: INSTALL erpl_tunnel FROM https://get.erpl.io (unsigned
+  Installing quack_tunnel and creating its secrets: INSTALL quack_tunnel FROM https://get.erpl.io (unsigned
   extensions), CREATE SECRET of TYPE tunnel / ssh_tunnel with backend 'ssh' (ssh_host, ssh_port, ssh_user,
   password, private_key_path, passphrase, auth_method, host_key_fingerprint), 'tailscale' (auth_key, hostname, tags, control_url for
   Headscale, ephemeral, state_dir) or 'netbird' (setup_key, hostname, groups, management_url), getting auth and
-  setup keys, ACL tags (tag:erpl-tunnel), the one-mesh-per-process rule and tunnel_mesh_activate, and which
+  setup keys, ACL tags (tag:quack-tunnel), the one-mesh-per-process rule and tunnel_mesh_activate, and which
   functions a build has. Use when someone sets up a tunnel for DuckDB, needs a jump host, Tailscale or NetBird
   to reach SAP or another service, or gets an authentication, "host key verification FAILED", "host key was NOT
-  verified" or "secret not found" message from erpl_tunnel.
+  verified" or "secret not found" message from quack_tunnel.
 user-invocable: false
 ---
 
-# erpl_tunnel — Setup & Secrets Cheat Sheet
+# quack_tunnel — Setup & Secrets Cheat Sheet
 
-`erpl_tunnel` forwards TCP from DuckDB — SAP RFC, the DuckDB quack protocol, HTTP, Postgres — over SSH or an
+`quack_tunnel` forwards TCP from DuckDB — SAP RFC, the DuckDB quack protocol, HTTP, Postgres — over SSH or an
 in-process Tailscale or NetBird node. No daemon, no root, nothing else to install.
 
 ## Critical gotchas
@@ -23,7 +23,7 @@ in-process Tailscale or NetBird node. No daemon, no root, nothing else to instal
 2. **Named parameters use `=`** in the pragmas: `PRAGMA tunnel_import(secret = 's', …)`. `:=` is rejected.
 3. **One mesh per process.** Tailscale and NetBird each embed a Go runtime; the first mesh used pins the process.
    Using the other one afterwards is an error — start another process.
-4. **Every node advertises `tag:erpl-tunnel`** (plus the secret's `tags`), but tags are *granted* from the
+4. **Every node advertises `tag:quack-tunnel`** (plus the secret's `tags`), but tags are *granted* from the
    auth key: to get them, own the tags in the tailnet's `tagOwners` and select them on the key. If enrolment is
    refused or `tunnel_self(...).tags` comes back without them, that is the place to look. NetBird's `groups`
    field cannot change anything — set groups on the setup key.
@@ -41,8 +41,8 @@ in-process Tailscale or NetBird node. No daemon, no root, nothing else to instal
 ## Install
 
 ```sql
-INSTALL erpl_tunnel FROM 'https://get.erpl.io';
-LOAD erpl_tunnel;
+INSTALL quack_tunnel FROM 'https://get.erpl.io';
+LOAD quack_tunnel;
 ```
 
 ## Secrets
@@ -86,12 +86,12 @@ ssh-keyscan -p 22 bastion.example.com 2>/dev/null | ssh-keygen -lf -
 
 Run it from a machine and network you trust, or ask the server's administrator for
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. `ssh-keyscan` lists every key type the server has; pin the
-one erpl_tunnel's warning or error names (the negotiated one). An MD5 fingerprint or a truncated value is
+one quack_tunnel's warning or error names (the negotiated one). An MD5 fingerprint or a truncated value is
 rejected at `CREATE SECRET`.
 
 ### Getting keys
 
-- **Tailscale**: first own `tag:erpl-tunnel` (and any role tag) in the ACL's `tagOwners`; then admin console →
+- **Tailscale**: first own `tag:quack-tunnel` (and any role tag) in the ACL's `tagOwners`; then admin console →
   Settings → Keys → *Generate auth key* — *Ephemeral*, a short expiry, and the tags selected. Tagged nodes do not
   expire on their own, so prefer ephemeral nodes and short-lived keys.
 - **NetBird**: dashboard → Setup Keys → *Create* — *Reusable*, optionally an auto-assigned group; then make sure
@@ -108,5 +108,5 @@ SELECT * FROM tunnel_self(secret = 'ts');          -- enrols the node: mesh_ip a
 loads the backend and pins the process to it (surfacing load errors early); it does not check credentials.
 A non-empty `state_dir` keeps the node identity on disk: mode 0700, not on shared volumes.
 
-See also: `erpl-tunnel-import` (reach a service), `erpl-tunnel-export` (publish a service),
-`erpl-tunnel-operate` (status, troubleshooting).
+See also: `quack-tunnel-import` (reach a service), `quack-tunnel-export` (publish a service),
+`quack-tunnel-operate` (status, troubleshooting).

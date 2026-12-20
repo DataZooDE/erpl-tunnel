@@ -64,16 +64,16 @@ The shim is embedded in the extension and written out only on first activation.
   The shim is written instead to a content-addressed per-user cache and reused:
 
   ```
-  %LOCALAPPDATA%\DataZoo\erpl-tunnel\shims\<hash>\ts_shim.dll
+  %LOCALAPPDATA%\DataZoo\quack-tunnel\shims\<hash>\ts_shim.dll
   ```
 
   The directory name is a hash of the shim bytes, so it self-invalidates when you
   upgrade the extension. It is safe to delete when DuckDB is not running; it will
   be recreated on the next mesh activation. If endpoint protection quarantines it,
   allowlist that path — see [troubleshooting](troubleshooting.md).
-- **Choosing the directory** — `SET GLOBAL erpl_tunnel_shim_directory = '<dir>';`
+- **Choosing the directory** — `SET GLOBAL quack_tunnel_shim_directory = '<dir>';`
   makes the extension extract the shim into `<dir>` instead: on Linux and macOS
-  as `<dir>/erpl_tunnel_meshXXXXXX` (same `0700` file, same unlink after
+  as `<dir>/quack_tunnel_meshXXXXXX` (same `0700` file, same unlink after
   `dlopen`), on Windows as `<dir>\<hash>\ts_shim.dll` in place of the
   `%LOCALAPPDATA%` cache. Use it when `/tmp` is mounted `noexec`, or when an
   application embedding DuckDB wants the shim inside its own state directory.

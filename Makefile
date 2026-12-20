@@ -1,7 +1,7 @@
 PROJ_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 
 # Configuration of extension
-EXT_NAME=erpl_tunnel
+EXT_NAME=quack_tunnel
 EXT_CONFIG=${PROJ_DIR}extension_config.cmake
 
 # vcpkg provides dependencies (libssh2, openssl).
@@ -90,12 +90,12 @@ integration_tests: debug
 # directory: CI resolves DUCKDB_PLATFORM to things like linux_amd64_gcc4, so a
 # hardcoded .../linux_amd64/... path made these targets fail with "extension not
 # found" even though the build had succeeded.
-EXT_RELEASE = $(firstword $(wildcard $(PROJ_DIR)build/release/repository/*/*/erpl_tunnel.duckdb_extension))
+EXT_RELEASE = $(firstword $(wildcard $(PROJ_DIR)build/release/repository/*/*/quack_tunnel.duckdb_extension))
 # Prefer a system duckdb, else the one we just built. CI has no duckdb on PATH, so
 # a bare `command -v duckdb` yields an empty string and the harnesses end up
 # mounting "" into their containers ("invalid spec: :/duckdb:ro").
 DUCKDB_CLI = $(firstword $(shell command -v duckdb) $(wildcard $(PROJ_DIR)build/release/duckdb))
-EXT_DEBUG   = $(firstword $(wildcard $(PROJ_DIR)build/debug/repository/*/*/erpl_tunnel.duckdb_extension))
+EXT_DEBUG   = $(firstword $(wildcard $(PROJ_DIR)build/debug/repository/*/*/quack_tunnel.duckdb_extension))
 
 # --- Mesh backend spikes / proofs (need MESH_BACKEND != ssh) ----------------
 # Standalone dlopen spike (BRD R1): build the Tailscale shim and prove a Go
@@ -115,7 +115,7 @@ lazy_load_test:
 	  test/integration/lazy_mesh_load.sh \
 	  $(EXT_DEBUG)
 
-# erpl_tunnel_shim_directory on a noexec /tmp: the default extraction fails, the
+# quack_tunnel_shim_directory on a noexec /tmp: the default extraction fails, the
 # setting pointing at an exec-allowed directory makes activation work. Runs in an
 # unprivileged user+mount namespace (unshare -rm); skips where that is unavailable.
 # Needs a mesh build:  MESH_BACKEND=tailscale make debug shim_dir_test
@@ -125,7 +125,7 @@ shim_dir_test:
 	  test/integration/shim_directory_noexec.sh \
 	  $(EXT_DEBUG)
 
-# erpl_tunnel_shim_directory: the value set at session start is used, relative
+# quack_tunnel_shim_directory: the value set at session start is used, relative
 # paths are rejected, and (Unix) a shared directory without the sticky bit or a
 # symlinked one is refused. Needs a mesh build:  MESH_BACKEND=tailscale make debug shim_dir_checks_test
 .PHONY: shim_dir_checks_test
@@ -220,7 +220,7 @@ core_tests:
 	    -o build/core_tests_shim_cache
 	build/core_tests_shim_cache
 
-# Check the Claude Code plugin (plugins/erpl-tunnel/) and README against the built
+# Check the Claude Code plugin (plugins/quack-tunnel/) and README against the built
 # extension: every tunnel_* name registered, every skill reference resolves, every
 # tunnel secret accepted, every `-- check:offline` fence runs. Offline. Needs a
 # mesh-enabled build (MESH_BACKEND=both); CI runs it in mesh-tests.yml.

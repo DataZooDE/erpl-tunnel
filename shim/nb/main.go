@@ -1,4 +1,4 @@
-// nb_shim — a Go c-shared library exposing the erpl-tunnel mesh C ABI
+// nb_shim — a Go c-shared library exposing the quack-tunnel mesh C ABI
 // (../mesh_shim.h) over NetBird's in-process userspace node, client/embed.
 //
 // EXPORTS THE IDENTICAL C ABI AS ts_shim (mesh_kind/new/set_str/set_bool/up/dial/
@@ -31,7 +31,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/DataZooDE/erpl-tunnel/shim/meshpair"
+	"github.com/DataZooDE/quack-tunnel/shim/meshpair"
 	nbembed "github.com/netbirdio/netbird/client/embed"
 )
 
@@ -175,7 +175,7 @@ func mesh_up(h C.long) C.int {
 	}
 	statePath := n.statePath
 	if statePath == "" {
-		d, err := os.MkdirTemp("", "erpl-tunnel-nb-")
+		d, err := os.MkdirTemp("", "quack-tunnel-nb-")
 		if err != nil {
 			n.lastErr = fmt.Sprintf("NetBird: cannot create state dir: %v", err)
 			n.mu.Unlock()

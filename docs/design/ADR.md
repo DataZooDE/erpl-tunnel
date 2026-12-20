@@ -73,9 +73,9 @@ SSH is unaffected and uses no Go.
 ## ADR-012 — backends chosen at build time, one extension name
 
 `MESH_BACKEND=ssh|tailscale|netbird|both` selects which shims are embedded. There is
-always exactly one artifact called `erpl_tunnel`; the published build is `both` on
+always exactly one artifact called `quack_tunnel`; the published build is `both` on
 glibc Linux, macOS and Windows, and `ssh` on musl/wasm. Mesh code is compiled out
-entirely (`ERPL_TUNNEL_HAS_MESH`) when not bundled, so an SSH-only build carries no
+entirely (`QUACK_TUNNEL_HAS_MESH`) when not bundled, so an SSH-only build carries no
 Go at all — not merely unused Go.
 
 Asking for a backend the build does not contain fails with an install hint rather

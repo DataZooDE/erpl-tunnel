@@ -2,7 +2,7 @@
 #include "duckdb_compat.hpp"
 #include "tunnel_manager.hpp"
 #include "telemetry.hpp"
-#include "erpl_tunnel_banner.hpp"
+#include "quack_tunnel_banner.hpp"
 
 namespace duckdb {
 
@@ -56,8 +56,8 @@ void ListTunnelsFunction(ClientContext &context, TableFunctionInput &data_p, Dat
 }
 
 TableFunction CreateTunnelsTableFunction() {
-    TableFunction list_tunnels("tunnels", {}, DATAZOO_GUARD(ERPL_TUNNEL_BANNER, ListTunnelsFunction),
-                               DATAZOO_GUARD(ERPL_TUNNEL_BANNER, ListTunnelsBind));
+    TableFunction list_tunnels("tunnels", {}, DATAZOO_GUARD(QUACK_TUNNEL_BANNER, ListTunnelsFunction),
+                               DATAZOO_GUARD(QUACK_TUNNEL_BANNER, ListTunnelsBind));
     return list_tunnels;
 }
 

@@ -5,11 +5,11 @@
 #include "tunnel_secret.hpp"
 #include "ssh_host_key.hpp"
 #include "duckdb/parser/keyword_helper.hpp"
-#ifdef ERPL_TUNNEL_HAS_MESH
+#ifdef QUACK_TUNNEL_HAS_MESH
 #include "mesh_backend.hpp"
 #endif
 #include "telemetry.hpp"
-#include "erpl_tunnel_banner.hpp"
+#include "quack_tunnel_banner.hpp"
 
 namespace duckdb {
 
@@ -50,7 +50,7 @@ string TunnelCreate(ClientContext &context, const FunctionParameters &parameters
     // mesh (Windows/musl), only the SSH path exists.
     auto secret_name = GetTunnelSecretNameFromParams(parameters);
     int64_t tunnel_id;
-#ifdef ERPL_TUNNEL_HAS_MESH
+#ifdef QUACK_TUNNEL_HAS_MESH
     auto mesh_kind = SecretMeshKind(context, secret_name);
     // Record only the backend as a safe enum dimension — never the host, port, or
     // secret (privacy contract). Lets us see backend mix without leaking anything.
@@ -89,7 +89,7 @@ string TunnelCreate(ClientContext &context, const FunctionParameters &parameters
 // signature hard to read for mesh backends, where the node has its own address.
 // `tunnel_create` stays as an undocumented alias so existing scripts keep working.
 static PragmaFunction MakeImportPragma(const char *name) {
-    auto pragma = PragmaFunction::PragmaCall(name, DATAZOO_GUARD(ERPL_TUNNEL_BANNER, TunnelCreate), {});
+    auto pragma = PragmaFunction::PragmaCall(name, DATAZOO_GUARD(QUACK_TUNNEL_BANNER, TunnelCreate), {});
     duckdb_compat::AddNamedParameter(pragma, "secret", LogicalType::VARCHAR);
     duckdb_compat::AddNamedParameter(pragma, "remote_host", LogicalType::VARCHAR);
     duckdb_compat::AddNamedParameter(pragma, "remote_port", LogicalType::INTEGER);

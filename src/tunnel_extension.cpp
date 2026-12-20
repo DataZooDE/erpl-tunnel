@@ -8,18 +8,18 @@
 #include "duckdb/catalog/catalog.hpp"
 #include "tunnel_manager.hpp"
 #include "tunnel_secret.hpp"
-#include "erpl_tunnel_extension.hpp"
+#include "quack_tunnel_extension.hpp"
 #include "pragma_tunnel_create.hpp"
 #include "pragma_tunnel_export.hpp"
 #include "pragma_tunnel_close.hpp"
 #include "pragma_tunnel_close_all.hpp"
 #include "scanner_tunnels.hpp"
 #include "shim_cache.hpp"
-#ifdef ERPL_TUNNEL_HAS_MESH
+#ifdef QUACK_TUNNEL_HAS_MESH
 #include "mesh_backend.hpp"
 #endif
 #include "telemetry.hpp"
-#include "erpl_tunnel_banner.hpp"
+#include "quack_tunnel_banner.hpp"
 
 // Needed for OPENSSL_init_ssl / OPENSSL_INIT_NO_ATEXIT
 #include <openssl/ssl.h>
@@ -61,7 +61,7 @@ std::unique_ptr<TunnelManager> g_tunnel_manager;
 // CalVer version, matching the erpl / erpl-web scheme: git tags are vYYYY.MM.DD
 // (with an optional .N for same-day re-releases) and the same YYYY.MM.DD string is
 // stamped on telemetry (SetProduct + CaptureExtensionLoad). Bump on release.
-static constexpr const char *ERPL_TUNNEL_VERSION = "2026.11.24";
+static constexpr const char *QUACK_TUNNEL_VERSION = "2026.11.24";
 
 } // namespace duckdb
 
@@ -69,8 +69,8 @@ static constexpr const char *ERPL_TUNNEL_VERSION = "2026.11.24";
 // (the same header serves erpl-adt and flapi), and keeping the object in the
 // global namespace lets guarded translation units refer to it without dragging
 // duckdb:: into the banner's own template machinery.
-const datazoo::BannerInfo ERPL_TUNNEL_BANNER {"erpl_tunnel", duckdb::ERPL_TUNNEL_VERSION,
-                                              "https://github.com/DataZooDE/erpl-tunnel"};
+const datazoo::BannerInfo QUACK_TUNNEL_BANNER {"quack_tunnel", duckdb::QUACK_TUNNEL_VERSION,
+                                              "https://github.com/DataZooDE/quack-tunnel"};
 
 namespace duckdb {
 
@@ -93,8 +93,8 @@ static void OnShimDirectory(ClientContext &context, SetScope scope, Value &param
         return;
     }
     const auto dir = parameter.GetValue<string>();
-    if (!erpl_tunnel::IsAbsoluteShimDirectory(dir)) {
-        throw InvalidInputException("Tunnel: erpl_tunnel_shim_directory must be an absolute path (got '" + dir +
+    if (!quack_tunnel::IsAbsoluteShimDirectory(dir)) {
+        throw InvalidInputException("Tunnel: quack_tunnel_shim_directory must be an absolute path (got '" + dir +
                                     "'). Use the full path of a directory only this user can write to.");
     }
 }
@@ -107,9 +107,9 @@ static void RegisterConfiguration(ExtensionLoader &loader)
                               LogicalType::BOOLEAN, Value(true), OnTelemetryEnabled);
     config.AddExtensionOption("erpl_telemetry_key", "Telemetry key, see https://erpl.io/telemetry for details.", LogicalType::VARCHAR,
                               Value("phc_t3wwRLtpyEmLHYaZCSszG0MqVr74J6wnCrj9D41zk2t"), OnAPIKey);
-    config.AddExtensionOption("erpl_tunnel_shim_directory",
+    config.AddExtensionOption("quack_tunnel_shim_directory",
                               "Directory the mesh (Tailscale/NetBird) shim is extracted to before it is loaded. "
-                              "Empty (default): /tmp on Linux/macOS, %LOCALAPPDATA%\\DataZoo\\erpl-tunnel\\shims "
+                              "Empty (default): /tmp on Linux/macOS, %LOCALAPPDATA%\\DataZoo\\quack-tunnel\\shims "
                               "on Windows. Set it when /tmp is mounted noexec; the directory must exist, be "
                               "writable and allow executable mappings; on Linux/macOS it must be owned by this user "
                               "or root and not writable by others (unless sticky). Absolute paths only. The "
@@ -127,7 +127,7 @@ static void RegisterConfiguration(ExtensionLoader &loader)
 //
 // That matters during the migration off erpl's bundled tunnel. erpl >= the release that
 // dropped it registers deprecation stubs under these same names, pointing callers here. A
-// user who does `LOAD erpl` and then follows that message with `LOAD erpl_tunnel` would
+// user who does `LOAD erpl` and then follows that message with `LOAD quack_tunnel` would
 // otherwise hit the abort -- the migration path the message itself recommends. Replacing
 // is correct in that situation and harmless otherwise: this extension is the owner of
 // these names.
@@ -216,7 +216,7 @@ static void RegisterTunnelFunctions(ExtensionLoader &loader) {
     RegisterPragmaReplacing(
         loader, CreateTunnelCloseAllPragma(),
         {TunnelDoc("Close every open tunnel; idempotent.", {"PRAGMA tunnel_close_all;"})});
-#ifdef ERPL_TUNNEL_HAS_MESH
+#ifdef QUACK_TUNNEL_HAS_MESH
     RegisterPragmaReplacing(
         loader, CreateMeshActivatePragma(),
         {TunnelDoc("Advanced -- force-load a mesh backend ('tailscale' or 'netbird') now. Normally "
@@ -239,7 +239,7 @@ static void RegisterTunnelFunctions(ExtensionLoader &loader) {
         loader.RegisterFunction(std::move(info));
     }
 
-#ifdef ERPL_TUNNEL_HAS_MESH
+#ifdef QUACK_TUNNEL_HAS_MESH
     // Mesh discovery (Tailscale/NetBird): peer-local enumeration, no control-plane
     // token. These trigger the lazy mesh-shim dlopen on first use for a given secret.
     // Only present on builds that bundle a mesh backend (glibc Linux + macOS).
@@ -299,9 +299,9 @@ static void LoadInternal(ExtensionLoader &loader)
     // Anonymous, opt-out telemetry (SET erpl_telemetry_enabled=false to disable).
     // Standalone: use the shared posthog-telemetry library directly (no erpl_rfc
     // coupling / ../rfc/src/include), matching the erpl_idoc standalone pattern.
-    PostHogTelemetry::Instance().SetProduct("erpl_tunnel", ERPL_TUNNEL_VERSION, "oss");
+    PostHogTelemetry::Instance().SetProduct("quack_tunnel", QUACK_TUNNEL_VERSION, "oss");
     PostHogTelemetry::Instance().AssociateGroup("deployment", PostHogTelemetry::GetDistinctId());
-    PostHogTelemetry::Instance().CaptureExtensionLoad("erpl_tunnel", ERPL_TUNNEL_VERSION);
+    PostHogTelemetry::Instance().CaptureExtensionLoad("quack_tunnel", QUACK_TUNNEL_VERSION);
 
     RegisterConfiguration(loader);
     RegisterTunnelFunctions(loader);
@@ -309,21 +309,21 @@ static void LoadInternal(ExtensionLoader &loader)
     // Last, so a load that fails earlier never advertises itself. Silent unless
     // stderr is a terminal and the ~/.duckdb stamp is over a day old, so piped
     // CLI output, notebooks, CI and the test suite see nothing.
-    datazoo::ShowBanner(ERPL_TUNNEL_BANNER);
+    datazoo::ShowBanner(QUACK_TUNNEL_BANNER);
 }
 
-void ErplTunnelExtension::Load(ExtensionLoader &loader) {
+void QuackTunnelExtension::Load(ExtensionLoader &loader) {
     LoadInternal(loader);
 }
 
-std::string ErplTunnelExtension::Name() {
-    return "erpl_tunnel";
+std::string QuackTunnelExtension::Name() {
+    return "quack_tunnel";
 }
 
 } // namespace duckdb
 
 extern "C" {
-    DUCKDB_CPP_EXTENSION_ENTRY(erpl_tunnel, loader) {
+    DUCKDB_CPP_EXTENSION_ENTRY(quack_tunnel, loader) {
         duckdb::LoadInternal(loader);
     }
 }

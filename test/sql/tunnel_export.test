@@ -4,7 +4,7 @@
 #              is that each failure explains itself and names the fix.
 # group: [tunnel]
 
-require erpl_tunnel
+require quack_tunnel
 
 statement ok
 CREATE SECRET x_ssh (TYPE ssh_tunnel, host 'bastion.invalid', user 'jump', password 'pw');

@@ -3,7 +3,7 @@
 # client/embed node, serve the quack protocol on loopback, and publish that port
 # onto the NetBird network with tunnel_export. Then stay alive for node B.
 #
-# Env: NB_SETUP_KEY, QUACK_TOKEN. Mounts: /duckdb, /erpl_tunnel.duckdb_extension,
+# Env: NB_SETUP_KEY, QUACK_TOKEN. Mounts: /duckdb, /quack_tunnel.duckdb_extension,
 # /exts (an extension directory already holding quack + httpfs).
 set -e
 
@@ -17,7 +17,7 @@ cat >&9 <<SQL
 SET extension_directory='/exts';
 LOAD httpfs;
 LOAD quack;
-LOAD '/erpl_tunnel.duckdb_extension';
+LOAD '/quack_tunnel.duckdb_extension';
 CREATE TABLE observations AS SELECT * FROM (VALUES (1,'alpha'),(2,'beta'),(3,'gamma')) t(id,name);
 CREATE SECRET a (TYPE tunnel, backend 'netbird', setup_key '${NB_SETUP_KEY}',
     management_url 'http://management:80', hostname 'erpl-node-a',

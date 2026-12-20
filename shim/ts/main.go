@@ -1,4 +1,4 @@
-// ts_shim — a Go c-shared library exposing the erpl-tunnel mesh C ABI
+// ts_shim — a Go c-shared library exposing the quack-tunnel mesh C ABI
 // (../mesh_shim.h) over Tailscale's in-process userspace node, tsnet.
 //
 // Built with `go build -buildmode=c-shared`. The extension embeds the resulting
@@ -29,7 +29,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/DataZooDE/erpl-tunnel/shim/meshpair"
+	"github.com/DataZooDE/quack-tunnel/shim/meshpair"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tsnet"
 )
@@ -156,26 +156,26 @@ func mesh_set_bool(h C.long, key *C.char, val C.int) C.int {
 	return 0
 }
 
-// The tag every erpl-tunnel node advertises, so all of them are identifiable in
+// The tag every quack-tunnel node advertises, so all of them are identifiable in
 // the admin console regardless of what else the user set.
 //
 // IMPORTANT: this makes a tagOwners entry MANDATORY. A tailnet whose ACL does not
 // own this tag will refuse to register the node — see the error mesh_up returns.
 // Your ACL needs, at minimum:
 //
-//	"tagOwners": { "tag:erpl-tunnel": ["autogroup:admin"] }
-const erplTunnelTag = "tag:erpl-tunnel"
+//	"tagOwners": { "tag:quack-tunnel": ["autogroup:admin"] }
+const quackTunnelTag = "tag:quack-tunnel"
 
 // parseTags turns the secret's comma/space-separated `tags` value into the form
-// Tailscale expects, and always includes erplTunnelTag. Every tag must carry the
+// Tailscale expects, and always includes quackTunnelTag. Every tag must carry the
 // "tag:" prefix, so we add it when the user left it off — "duckdb" and
 // "tag:duckdb" mean the same thing to a reader.
 //
 // The `tags` field used to be stored and never read, so nodes registered untagged
 // however carefully it was set; that silent no-op is what this replaces.
 func parseTags(raw string) []string {
-	out := []string{erplTunnelTag}
-	seen := map[string]bool{erplTunnelTag: true}
+	out := []string{quackTunnelTag}
+	seen := map[string]bool{quackTunnelTag: true}
 	if strings.TrimSpace(raw) == "" {
 		return out
 	}
@@ -229,7 +229,7 @@ func (n *node) server() (*tsnet.Server, error) {
 	}
 	dir := n.stateDir
 	if dir == "" {
-		d, err := os.MkdirTemp("", "erpl-tunnel-ts-")
+		d, err := os.MkdirTemp("", "quack-tunnel-ts-")
 		if err != nil {
 			return nil, fmt.Errorf("Tailscale: cannot create state dir: %v", err)
 		}
@@ -279,18 +279,18 @@ func mesh_up(h C.long) C.int {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	if _, err := srv.Up(ctx); err != nil {
-		// Every node advertises tag:erpl-tunnel, which the tailnet must OWN. Without
+		// Every node advertises tag:quack-tunnel, which the tailnet must OWN. Without
 		// a tagOwners entry the control server refuses registration, and the raw
 		// error ("requested tags are invalid or not permitted") does not say what to
 		// add or where. Name the fix rather than making the user search for it.
 		if isTagRejection(err) {
 			n.setErr(fmt.Errorf(
 				"Tailscale: the control server refused this node's tags (%s). "+
-					"Every erpl_tunnel node advertises %s, so your ACL must own it. Add:\n"+
+					"Every quack_tunnel node advertises %s, so your ACL must own it. Add:\n"+
 					"  \"tagOwners\": { \"%s\": [\"autogroup:admin\"] }\n"+
 					"at https://login.tailscale.com/admin/acls — and if your auth key is "+
 					"tagged, its tags must be owned too. Underlying error: %w",
-				strings.Join(parseTags(n.tags), ", "), erplTunnelTag, erplTunnelTag, err))
+				strings.Join(parseTags(n.tags), ", "), quackTunnelTag, quackTunnelTag, err))
 			return 1
 		}
 		n.setErr(fmt.Errorf("Tailscale: node did not come up: %w", err))

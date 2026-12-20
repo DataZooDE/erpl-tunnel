@@ -178,7 +178,7 @@ std::string ReportHostKeyStatus(ClientContext &context, const TunnelConnectionAt
     // Once per tunnel, at creation. The result row carries it for every client; the
     // log entry reaches those who read DuckDB's log (the 2.0 CLI echoes warnings).
     // No extra stderr print: in the CLI it would show the same text a third time.
-    DUCKDB_LOG_WARNING(context, "erpl_tunnel " + warning);
+    DUCKDB_LOG_WARNING(context, "quack_tunnel " + warning);
     return warning;
 }
 

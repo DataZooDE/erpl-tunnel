@@ -57,7 +57,7 @@ public:
     //   - the shim blob fails to extract / dlopen / resolve.
     // Returns the resolved API (owned by the loader; valid for process lifetime).
     //
-    // `shim_directory` is the activating connection's erpl_tunnel_shim_directory:
+    // `shim_directory` is the activating connection's quack_tunnel_shim_directory:
     // where the shim is extracted (empty = /tmp on Unix, the %LOCALAPPDATA% cache
     // on Windows). Only the first activation in the process extracts anything.
     // Must be empty or absolute; on Unix it must be private (see

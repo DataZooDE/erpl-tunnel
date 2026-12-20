@@ -3,7 +3,7 @@
 #              and the banner itself never writes anything under a test runner.
 # group: [tunnel]
 
-require erpl_tunnel
+require quack_tunnel
 
 # --- A user's own mistake keeps its diagnostic and gets no "please report it" link:
 #     datazoo-banner adds the issue link only to errors that look like bugs (INTERNAL,

@@ -27,10 +27,10 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HS="$HERE/headscale"
-EXT="${1:?path to a RELEASE erpl_tunnel.duckdb_extension (tailscale/both) required}"
+EXT="${1:?path to a RELEASE quack_tunnel.duckdb_extension (tailscale/both) required}"
 DUCKDB_BIN="${2:-${DUCKDB_BIN:-$(command -v duckdb)}}"
 BASE_IMAGE="${BASE_IMAGE:-archlinux:latest}"   # glibc must match the extension build
-QUACK_TOKEN="erpl-tunnel-acceptance-token"
+QUACK_TOKEN="quack-tunnel-acceptance-token"
 [[ -f "$EXT" ]] || { echo "FAIL: extension not found: $EXT"; exit 2; }
 [[ -x "$DUCKDB_BIN" ]] || { echo "FAIL: no duckdb binary: $DUCKDB_BIN"; exit 2; }
 # docker -v REQUIRES absolute paths — a relative one is parsed as a named volume and
@@ -112,7 +112,7 @@ KEY="$(hs preauthkeys create --user "$UID_NUM" --reusable --expiration 1h 2>/dev
 # and an untagged key yields an untagged node. This mirrors what a user must do on
 # Tailscale cloud: generate a TAGGED auth key.
 KEY_A="$(hs preauthkeys create --user "$UID_NUM" --reusable --expiration 1h \
-  --tags tag:erpl-tunnel,tag:duckdb-export 2>/dev/null | tr -d '[:space:]')"
+  --tags tag:quack-tunnel,tag:duckdb-export 2>/dev/null | tr -d '[:space:]')"
 [[ ${#KEY_A} -ge 20 ]] || { echo "FAIL: could not mint a tagged preauth key"; exit 1; }
 
 echo "== 3. node B's tailscale daemon (kernel TUN) =="
@@ -128,7 +128,7 @@ echo "   node B: $B_IP"
 
 echo "== 4. node A: serve quack + tunnel_export onto the tailnet =="
 docker run -d --name erpl-node-a --network "$NET" \
-  -v "$EXT":/erpl_tunnel.duckdb_extension:ro \
+  -v "$EXT":/quack_tunnel.duckdb_extension:ro \
   -v "$DUCKDB_BIN":/duckdb:ro \
   -v "$EXTS":/exts:ro \
   -v "$HS/nodea_quack_entrypoint.sh":/nodea.sh:ro \
@@ -172,7 +172,7 @@ fi
 # tags were parsed and then thrown away before, so nodes registered untagged.
 # Assert the control plane GRANTED both the always-on tag and the secret's own.
 TAGS="$(docker logs erpl-node-a 2>&1 | grep -oE 'NODEA_TAGS=[^ ]*' | head -1)"
-if [[ "$TAGS" == *"tag:erpl-tunnel"* && "$TAGS" == *"tag:duckdb-export"* ]]; then
+if [[ "$TAGS" == *"tag:quack-tunnel"* && "$TAGS" == *"tag:duckdb-export"* ]]; then
   echo "PASS: control plane granted the advertised tags ($TAGS)"
 else
   echo "FAIL: tags missing or not granted: '$TAGS'"

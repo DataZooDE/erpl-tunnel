@@ -15,8 +15,8 @@
  * All functions are thread-safe and return 0 on success, non-zero on error; call
  * mesh_errmsg() for the last human-readable error on that node.
  */
-#ifndef ERPL_TUNNEL_MESH_SHIM_H
-#define ERPL_TUNNEL_MESH_SHIM_H
+#ifndef QUACK_TUNNEL_MESH_SHIM_H
+#define QUACK_TUNNEL_MESH_SHIM_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -106,4 +106,4 @@ int mesh_close(mesh_node node);
 } /* extern "C" */
 #endif
 
-#endif /* ERPL_TUNNEL_MESH_SHIM_H */
+#endif /* QUACK_TUNNEL_MESH_SHIM_H */

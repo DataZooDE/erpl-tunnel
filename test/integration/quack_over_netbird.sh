@@ -23,11 +23,11 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NB="$HERE/netbird"
-EXT="${1:?path to a RELEASE erpl_tunnel.duckdb_extension (netbird/both) required}"
+EXT="${1:?path to a RELEASE quack_tunnel.duckdb_extension (netbird/both) required}"
 DUCKDB_BIN="${2:-${DUCKDB_BIN:-$(command -v duckdb)}}"
 BASE_IMAGE="${BASE_IMAGE:-archlinux:latest}"
 SETUP_KEY="A2C8E62B-38F5-4553-B31E-DD66C696CEBB"   # from NetBird's store.sql fixture
-QUACK_TOKEN="erpl-tunnel-acceptance-token"
+QUACK_TOKEN="quack-tunnel-acceptance-token"
 NET="netbird_mesh"
 [[ -f "$EXT" ]] || { echo "FAIL: extension not found: $EXT"; exit 2; }
 [[ -x "$DUCKDB_BIN" ]] || { echo "FAIL: no duckdb binary: $DUCKDB_BIN"; exit 2; }
@@ -113,7 +113,7 @@ echo "   node B: $B_IP"
 echo "== 4. node A: serve quack + tunnel_export onto the NetBird network =="
 docker run -d --name erpl-node-a --network "$NET" \
   --cap-add NET_ADMIN --device /dev/net/tun \
-  -v "$EXT":/erpl_tunnel.duckdb_extension:ro \
+  -v "$EXT":/quack_tunnel.duckdb_extension:ro \
   -v "$DUCKDB_BIN":/duckdb:ro \
   -v "$EXTS":/exts:ro \
   -v "$NB/nodea_quack_entrypoint.sh":/nodea.sh:ro \

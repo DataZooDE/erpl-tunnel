@@ -22,7 +22,7 @@
 #include <unistd.h>
 #endif
 
-namespace erpl_tunnel {
+namespace quack_tunnel {
 
 namespace {
 
@@ -397,7 +397,7 @@ void CloseVerifiedShim(VerifiedShimFile &file) {
 void CheckShimDirectoryIsSafe(const std::string &dir) {
     auto fail = [&](const std::string &why) {
         throw ShimFileError("Tunnel: could not use the mesh shim directory '" + dir +
-                            "' (setting erpl_tunnel_shim_directory): " + why);
+                            "' (setting quack_tunnel_shim_directory): " + why);
     };
     // "dir/" would make the kernel follow a symlink despite O_NOFOLLOW.
     std::string path = dir;
@@ -478,7 +478,7 @@ std::string MakePrivateShimSubdirectory(const std::string &root, const std::stri
     const std::string dir = base + ((base.back() == '/' || base.back() == '\\') ? "" : "\\") + name;
     auto fail = [&](const std::string &why) {
         throw ShimFileError("Tunnel: could not prepare the mesh shim cache directory '" + dir + "' in '" + root +
-                            "' (setting erpl_tunnel_shim_directory): " + why);
+                            "' (setting quack_tunnel_shim_directory): " + why);
     };
 
     std::string why;
@@ -555,4 +555,4 @@ std::string MakePrivateShimSubdirectory(const std::string &root, const std::stri
 
 #endif
 
-} // namespace erpl_tunnel
+} // namespace quack_tunnel

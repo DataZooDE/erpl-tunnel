@@ -5,7 +5,7 @@
 #              warns with the server's real fingerprint. The first block needs no server.
 # group: [tunnel]
 
-require erpl_tunnel
+require quack_tunnel
 
 # ---------------------------------------------------------------------
 # Format validation at CREATE SECRET (no server needed)

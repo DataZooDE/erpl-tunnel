@@ -2,7 +2,7 @@ package main
 
 // Tags used to be a silent no-op: the `tags` secret field was stored and never
 // read, so nodes registered untagged however carefully it was set. These tests
-// pin the replacement, including the always-on tag:erpl-tunnel that makes every
+// pin the replacement, including the always-on tag:quack-tunnel that makes every
 // node identifiable in the admin console.
 
 import (
@@ -11,18 +11,18 @@ import (
 	"testing"
 )
 
-func TestParseTagsAlwaysIncludesErplTunnel(t *testing.T) {
+func TestParseTagsAlwaysIncludesQuackTunnel(t *testing.T) {
 	cases := []struct {
 		in   string
 		want []string
 	}{
-		{"", []string{"tag:erpl-tunnel"}},
-		{"   ", []string{"tag:erpl-tunnel"}},
-		{"duckdb", []string{"tag:erpl-tunnel", "tag:duckdb"}},       // prefix added
-		{"tag:duckdb", []string{"tag:erpl-tunnel", "tag:duckdb"}},
-		{"erpl-tunnel", []string{"tag:erpl-tunnel"}},                // not duplicated
-		{"tag:erpl-tunnel, prod", []string{"tag:erpl-tunnel", "tag:prod"}},
-		{"a, a; b", []string{"tag:erpl-tunnel", "tag:a", "tag:b"}},  // separators + dedupe
+		{"", []string{"tag:quack-tunnel"}},
+		{"   ", []string{"tag:quack-tunnel"}},
+		{"duckdb", []string{"tag:quack-tunnel", "tag:duckdb"}},       // prefix added
+		{"tag:duckdb", []string{"tag:quack-tunnel", "tag:duckdb"}},
+		{"quack-tunnel", []string{"tag:quack-tunnel"}},                // not duplicated
+		{"tag:quack-tunnel, prod", []string{"tag:quack-tunnel", "tag:prod"}},
+		{"a, a; b", []string{"tag:quack-tunnel", "tag:a", "tag:b"}},  // separators + dedupe
 	}
 	for _, c := range cases {
 		got := parseTags(c.in)
@@ -36,7 +36,7 @@ func TestIsTagRejection(t *testing.T) {
 	// The control server's wording differs between Tailscale and Headscale and has
 	// changed across versions, so the matcher keys on the stable parts.
 	for _, m := range []string{
-		"requested tags [tag:erpl-tunnel] are invalid or not permitted",
+		"requested tags [tag:quack-tunnel] are invalid or not permitted",
 		"tags are not allowed for this node",
 		"Tag is unauthorized",
 	} {

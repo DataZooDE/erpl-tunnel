@@ -1,4 +1,4 @@
-module github.com/DataZooDE/erpl-tunnel/test/netbird-seeder
+module github.com/DataZooDE/quack-tunnel/test/netbird-seeder
 
 go 1.25.5
 

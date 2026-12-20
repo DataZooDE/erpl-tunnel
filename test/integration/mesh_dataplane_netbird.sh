@@ -16,7 +16,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NB="$HERE/netbird"
-EXT="${1:?path to a RELEASE erpl_tunnel.duckdb_extension (netbird/both) required}"
+EXT="${1:?path to a RELEASE quack_tunnel.duckdb_extension (netbird/both) required}"
 DUCKDB_BIN="${2:-${DUCKDB_BIN:-$(command -v duckdb)}}"
 BASE_IMAGE="${BASE_IMAGE:-archlinux:latest}"
 SETUP_KEY="A2C8E62B-38F5-4553-B31E-DD66C696CEBB"   # from NetBird's store.sql fixture
@@ -63,7 +63,7 @@ echo "== 4+5. node A container: enroll, tunnel to B:8000, fetch through the tunn
 set +e
 OUT="$(docker run --rm --name erpl-node-a --network "$NET" \
   --cap-add NET_ADMIN --device /dev/net/tun \
-  -v "$EXT":/erpl_tunnel.duckdb_extension:ro \
+  -v "$EXT":/quack_tunnel.duckdb_extension:ro \
   -v "$DUCKDB_BIN":/duckdb:ro \
   -v "$NB/nodea_entrypoint.sh":/nodea.sh:ro \
   -e NB_SETUP_KEY="$SETUP_KEY" -e B_IP="$B_IP" \

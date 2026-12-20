@@ -91,7 +91,7 @@ std::wstring BlobHashHex(const unsigned char *blob, uint64_t len) {
     return std::wstring(buf);
 }
 
-// %LOCALAPPDATA%\DataZoo\erpl-tunnel\shims — a normal per-user application cache.
+// %LOCALAPPDATA%\DataZoo\quack-tunnel\shims — a normal per-user application cache.
 // Deliberately NOT %TEMP%: a loaded DLL cannot be deleted on Windows, so the Unix
 // "unlink straight after load" trick is impossible and temp copies would pile up;
 // and "write an executable to %TEMP% then immediately load it" is the canonical
@@ -117,7 +117,7 @@ std::wstring ShimCacheRoot() {
             root.pop_back();
         }
     }
-    return root + L"\\DataZoo\\erpl-tunnel\\shims";
+    return root + L"\\DataZoo\\quack-tunnel\\shims";
 }
 
 void CreateDirectoryTree(const std::wstring &path) {
@@ -235,7 +235,7 @@ bool SameFile(const struct stat &a, int fd) {
 struct PlacedShim {
     NativePath path;
 #if defined(_WIN32)
-    erpl_tunnel::VerifiedShimFile file; // open without write/delete sharing
+    quack_tunnel::VerifiedShimFile file; // open without write/delete sharing
 #else
     int fd = -1; // the descriptor the bytes were written and verified through
 #endif
@@ -257,7 +257,7 @@ struct PlacedShim {
 
     void Release() noexcept {
 #if defined(_WIN32)
-        erpl_tunnel::CloseVerifiedShim(file);
+        quack_tunnel::CloseVerifiedShim(file);
 #else
         if (fd < 0) {
             return;
@@ -277,7 +277,7 @@ struct PlacedShim {
 // private temp file that is unlinked right after loading; Windows uses a
 // content-addressed per-user cache (see ShimCacheRoot) whose file is verified
 // byte for byte and replaced if it differs. `shim_dir` (setting
-// erpl_tunnel_shim_directory) replaces /tmp resp. the cache root when non-empty;
+// quack_tunnel_shim_directory) replaces /tmp resp. the cache root when non-empty;
 // it must already exist.
 PlacedShim ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len, const std::string &shim_dir) {
     PlacedShim placed;
@@ -306,8 +306,8 @@ PlacedShim ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len, c
         // is made private to this user, SYSTEM and Administrators, so nobody else
         // can plant files that we would then have to fail on.
         try {
-            dir = FromUtf8(erpl_tunnel::MakePrivateShimSubdirectory(ToUtf8(root), ToUtf8(BlobHashHex(blob, len))));
-        } catch (const erpl_tunnel::ShimFileError &e) {
+            dir = FromUtf8(quack_tunnel::MakePrivateShimSubdirectory(ToUtf8(root), ToUtf8(BlobHashHex(blob, len))));
+        } catch (const quack_tunnel::ShimFileError &e) {
             throw IOException(e.what());
         }
     }
@@ -317,9 +317,9 @@ PlacedShim ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len, c
     // same directory, verified, renamed over), and fails naming the file if it
     // cannot. Another process having a correct copy loaded is fine.
     try {
-        placed.file = erpl_tunnel::PlaceVerifiedShim(ToUtf8(dir), kind == MeshKind::Tailscale ? "ts_shim.dll" : "nb_shim.dll",
+        placed.file = quack_tunnel::PlaceVerifiedShim(ToUtf8(dir), kind == MeshKind::Tailscale ? "ts_shim.dll" : "nb_shim.dll",
                                                      blob, len);
-    } catch (const erpl_tunnel::ShimFileError &e) {
+    } catch (const quack_tunnel::ShimFileError &e) {
         throw IOException(e.what());
     }
     placed.path = FromUtf8(placed.file.path);
@@ -329,8 +329,8 @@ PlacedShim ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len, c
     // so nobody else may be able to swap files in it. /tmp is sticky.
     if (!shim_dir.empty()) {
         try {
-            erpl_tunnel::CheckShimDirectoryIsSafe(shim_dir);
-        } catch (const erpl_tunnel::ShimFileError &e) {
+            quack_tunnel::CheckShimDirectoryIsSafe(shim_dir);
+        } catch (const quack_tunnel::ShimFileError &e) {
             throw IOException(e.what());
         }
     }
@@ -338,7 +338,7 @@ PlacedShim ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len, c
     while (dir.size() > 1 && dir.back() == '/') {
         dir.pop_back();
     }
-    const std::string pattern = (dir == "/" ? std::string() : dir) + "/erpl_tunnel_meshXXXXXX";
+    const std::string pattern = (dir == "/" ? std::string() : dir) + "/quack_tunnel_meshXXXXXX";
     std::vector<char> tmpl(pattern.begin(), pattern.end());
     tmpl.push_back('\0');
     // O_CLOEXEC atomically: a concurrent fork+exec must not inherit a writable
@@ -366,7 +366,7 @@ PlacedShim ExtractShim(MeshKind kind, const unsigned char *blob, uint64_t len, c
         written += static_cast<uint64_t>(n);
     }
     // Read it back through the same descriptor: what is on disk is the embedded shim.
-    if (!erpl_tunnel::ShimHandleMatchesBlob(fd, blob, len)) {
+    if (!quack_tunnel::ShimHandleMatchesBlob(fd, blob, len)) {
         throw IOException("Tunnel: the mesh shim written to '" + placed.path +
                           "' does not read back as the embedded shim; refusing to load it.");
     }
@@ -406,7 +406,7 @@ void *LoadShim(PlacedShim &placed, MeshKind kind) {
     // shared-writable) directory: the shim must depend only on system DLLs.
     HMODULE h = LoadLibraryExW(load_path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     const DWORD e = h == nullptr ? GetLastError() : 0;
-    erpl_tunnel::CloseVerifiedShim(placed.file);
+    quack_tunnel::CloseVerifiedShim(placed.file);
     if (h == nullptr) {
         std::string hint;
         if (e == ERROR_MOD_NOT_FOUND) {
@@ -486,7 +486,7 @@ const MeshApi &MeshLoader::Activate(MeshKind kind, const std::string &shim_direc
     if (!IsCompiledIn(kind)) {
         throw InvalidInputException(
             std::string("Tunnel: this build does not include the ") + MeshKindName(kind) +
-            " backend. Install the erpl_tunnel build with MESH_BACKEND=" +
+            " backend. Install the quack_tunnel build with MESH_BACKEND=" +
             (kind == MeshKind::Tailscale ? "tailscale" : "netbird") + " (or 'both').");
     }
 
@@ -501,12 +501,12 @@ const MeshApi &MeshLoader::Activate(MeshKind kind, const std::string &shim_direc
             " cannot be loaded — start a new session for a different mesh.");
     }
 
-    // First activation: extract the embedded blob (in erpl_tunnel_shim_directory
+    // First activation: extract the embedded blob (in quack_tunnel_shim_directory
     // if set), verify the file's bytes against it, and load exactly that file.
     // The SET callback already refuses relative paths; this also covers a value
     // that reached the setting some other way.
-    if (!erpl_tunnel::IsAbsoluteShimDirectory(shim_directory)) {
-        throw InvalidInputException("Tunnel: erpl_tunnel_shim_directory must be an absolute path (got '" +
+    if (!quack_tunnel::IsAbsoluteShimDirectory(shim_directory)) {
+        throw InvalidInputException("Tunnel: quack_tunnel_shim_directory must be an absolute path (got '" +
                                     shim_directory + "').");
     }
     const unsigned char *blob = nullptr;
