@@ -1,0 +1,38 @@
+# name: test/sql/tunnel_mesh_parity.test
+# description: Offline tests for tunnels().healthy BOOLEAN column and ephemeral
+#              local_port=0 / omitted local_port acceptance in PRAGMA tunnel_import.
+# group: [tunnel]
+
+require quack_tunnel
+
+# tunnels() appends healthy BOOLEAN as its 13th and final column.
+query I
+SELECT count(*) FROM (DESCRIBE SELECT * FROM tunnels());
+----
+13
+
+query II
+SELECT column_name, column_type
+FROM (SELECT row_number() OVER () AS pos, column_name, column_type FROM (DESCRIBE SELECT * FROM tunnels()))
+WHERE pos = 13;
+----
+healthy	BOOLEAN
+
+# Omitting local_port is allowed (requests an OS-assigned ephemeral port), so
+# validation proceeds to secret lookup instead of complaining about local_port.
+statement error
+PRAGMA tunnel_import(secret='does_not_exist', remote_host='h', remote_port=80);
+----
+secret 'does_not_exist' not found
+
+# Explicit local_port=0 is also allowed (requests an OS-assigned ephemeral port).
+statement error
+PRAGMA tunnel_import(secret='does_not_exist', remote_host='h', remote_port=80, local_port=0);
+----
+secret 'does_not_exist' not found
+
+# Negative local_port is still rejected up front.
+statement error
+PRAGMA tunnel_import(secret='does_not_exist', remote_host='h', remote_port=80, local_port=-1);
+----
+local_port

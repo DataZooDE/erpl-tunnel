@@ -1,0 +1,30 @@
+# name: test/sql/tunnel_peers_filters_mesh.test
+# description: tunnel_peers() accepts optional named parameters tag and online_only
+#              on mesh-enabled builds without breaking 1-arg calls.
+# group: [tunnel]
+
+require quack_tunnel
+
+require-env QUACK_TUNNEL_MESH
+
+query I
+SELECT list_contains(parameters, 'secret')
+   AND list_contains(parameters, 'tag')
+   AND list_contains(parameters, 'online_only')
+FROM duckdb_functions()
+WHERE function_name = 'tunnel_peers' AND function_type = 'table';
+----
+true
+
+# Binding with optional tag and online_only named parameters succeeds and fails
+# only on missing secret (not unknown named parameter).
+statement error
+SELECT * FROM tunnel_peers(secret := 'does_not_exist', tag := 'tag:quack-tunnel', online_only := true);
+----
+secret 'does_not_exist' not found
+
+# Backwards-compatible 1-arg call still binds cleanly.
+statement error
+SELECT * FROM tunnel_peers(secret := 'does_not_exist');
+----
+secret 'does_not_exist' not found
