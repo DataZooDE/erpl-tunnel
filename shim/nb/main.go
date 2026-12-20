@@ -33,6 +33,7 @@ import (
 
 	"github.com/DataZooDE/quack-tunnel/shim/meshpair"
 	nbembed "github.com/netbirdio/netbird/client/embed"
+	nbproto "github.com/netbirdio/netbird/client/proto"
 )
 
 type node struct {
@@ -312,16 +313,84 @@ func writeJSON(v interface{}, buf *C.char, length C.size_t, need *C.size_t) C.in
 	return 0
 }
 
+type peerJSON struct {
+	Backend  string   `json:"backend"`
+	HostName string   `json:"host_name"`
+	DNSName  string   `json:"dns_name"`
+	MeshIP   string   `json:"mesh_ip"`
+	Tags     []string `json:"tags"`
+	Online   bool     `json:"online"`
+}
+
+func stripCIDR(addr string) string {
+	if i := strings.IndexByte(addr, '/'); i >= 0 {
+		return addr[:i]
+	}
+	return addr
+}
+
+// peersFromNetBirdStatus converts NetBird's protobuf status into the uniform
+// peer rows expected by ParseMeshPeersJson. Uses client/proto (public API) so
+// callers and tests never touch client/internal/peer.
+//
+// ConnStatus mapping: NetBird's FullStatus.Peers merges active peers and
+// offline peers; both can report "Idle" when no WireGuard handshake is open
+// (reachable lazy-connection peers dial on demand from Idle). "Connected" and
+// "Idle" map to online=true; "Connecting" and unknown values map to online=false.
+func peersFromNetBirdStatus(st *nbproto.FullStatus) []peerJSON {
+	out := []peerJSON{}
+	if st == nil {
+		return out
+	}
+	for _, p := range st.GetPeers() {
+		if p == nil {
+			continue
+		}
+		meshIP := stripCIDR(p.GetIP())
+		if meshIP == "" {
+			meshIP = stripCIDR(p.GetIpv6())
+		}
+		dnsName := strings.TrimSuffix(p.GetFqdn(), ".")
+		hostName := dnsName
+		if i := strings.IndexByte(hostName, '.'); i >= 0 {
+			hostName = hostName[:i]
+		}
+		if hostName == "" {
+			hostName = meshIP
+		}
+		connStatus := p.GetConnStatus()
+		online := connStatus == "Connected" || connStatus == "Idle"
+		out = append(out, peerJSON{
+			Backend:  "netbird",
+			HostName: hostName,
+			DNSName:  dnsName,
+			MeshIP:   meshIP,
+			Tags:     []string{},
+			Online:   online,
+		})
+	}
+	return out
+}
+
 //export mesh_peers_json
 func mesh_peers_json(h C.long, buf *C.char, length C.size_t, need *C.size_t) C.int {
 	n := get(h)
 	if n == nil {
 		return 1
 	}
-	// NetBird's embed surface does not currently expose a stable peer-status
-	// accessor; peer enumeration is best-effort empty for now (documented, R3).
-	// Self identity is still available via mesh_self_json.
-	return writeJSON([]map[string]interface{}{}, buf, length, need)
+	n.mu.Lock()
+	up := n.up
+	client := n.client
+	n.mu.Unlock()
+	if !up || client == nil {
+		return 1
+	}
+	st, err := client.Status()
+	if err != nil {
+		n.setErr(fmt.Errorf("NetBird: peer status failed: %w", err))
+		return 1
+	}
+	return writeJSON(peersFromNetBirdStatus(st.ToProto()), buf, length, need)
 }
 
 //export mesh_self_json
@@ -350,9 +419,7 @@ func mesh_self_json(h C.long, buf *C.char, length C.size_t, need *C.size_t) C.in
 	}
 	// LocalPeerState.IP is CIDR-ish ("100.64.54.59/16"); callers want a dialable
 	// address, and MeshExporter puts this straight into tunnels().remote_host.
-	if i := strings.IndexByte(meshIP, '/'); i >= 0 {
-		meshIP = meshIP[:i]
-	}
+	meshIP = stripCIDR(meshIP)
 
 	self := map[string]interface{}{
 		"backend":   "netbird",

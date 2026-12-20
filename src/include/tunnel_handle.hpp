@@ -38,6 +38,9 @@ public:
     // not be reaped by CleanupInactiveTunnels.
     virtual bool IsActive() const = 0;
 
+    // Structured health signal exposed as tunnels().healthy BOOLEAN.
+    virtual bool IsHealthy() const { return IsActive(); }
+
     std::string GetStatus() const { return GetAttributes().status; }
     std::string GetErrorMessage() const { return GetAttributes().error_message; }
 };
@@ -58,6 +61,7 @@ public:
         return conn_ ? conn_->GetAttributes() : TunnelConnectionAttributes{};
     }
     bool IsActive() const override { return conn_ && conn_->IsConnected(); }
+    bool IsHealthy() const override { return conn_ && conn_->IsHealthy(); }
 
     const std::shared_ptr<TunnelConnection> &Connection() const { return conn_; }
 

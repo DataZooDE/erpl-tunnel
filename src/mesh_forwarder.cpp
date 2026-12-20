@@ -51,16 +51,34 @@ void MeshForwarder::Start(int timeout_seconds) {
         throw IOException("Tunnel: local port " + std::to_string(attrs_.local_port) +
                           " is already in use. Choose a free local_port.");
     }
+    // Read back the actual bound port when local_port == 0 requested an
+    // OS-assigned ephemeral loopback port.
+    sockaddr_in bound_addr{};
+    socklen_t bound_len = sizeof(bound_addr);
+    if (getsockname(sock, reinterpret_cast<sockaddr *>(&bound_addr), &bound_len) != 0) {
+        CloseSocketHandle(sock);
+        throw IOException("Tunnel: failed to read back bound local port.");
+    }
+    const int actual_port = ntohs(bound_addr.sin_port);
+    if (actual_port <= 0) {
+        CloseSocketHandle(sock);
+        throw IOException("Tunnel: OS returned invalid bound local port 0.");
+    }
     if (listen(sock, 16) != 0) {
         CloseSocketHandle(sock);
-        throw IOException("Tunnel: failed to listen on port " + std::to_string(attrs_.local_port) + ".");
+        throw IOException("Tunnel: failed to listen on port " + std::to_string(actual_port) + ".");
     }
     // Non-blocking accept so the loop can observe running_ and shut down promptly.
     SetSocketNonBlocking(sock);
 
-    listen_sock_ = sock;
-    running_.store(true);
-    attrs_.status = "Listening on " + attrs_.bind_addr + ":" + std::to_string(attrs_.local_port);
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        attrs_.local_port = actual_port;
+        listen_sock_ = sock;
+        running_.store(true);
+        attrs_.status = "Listening on " + attrs_.bind_addr + ":" + std::to_string(actual_port);
+        attrs_.healthy = true;
+    }
     accept_thread_ = std::thread([this]() { AcceptLoop(); });
 
     // Probe: wait until the listener is connectable (FR-6).
@@ -108,6 +126,7 @@ void MeshForwarder::AcceptLoop() {
         try {
             mesh_sock = static_cast<socket_t>(backend_->Dial(attrs_.remote_host, attrs_.remote_port));
         } catch (const std::exception &e) {
+            std::lock_guard<std::mutex> lock(mu_);
             attrs_.error_message = e.what();
             CloseSocketHandle(client);
             continue;
@@ -180,12 +199,23 @@ void MeshForwarder::Close() {
         CloseSocketHandle(listen_sock_);
         listen_sock_ = kInvalidSocket;
     }
+    std::lock_guard<std::mutex> lock(mu_);
     attrs_.status = "Closed";
+    attrs_.healthy = false;
+}
+
+bool MeshForwarder::IsHealthy() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return running_.load() && SocketValid(listen_sock_) && attrs_.status != kStatusError &&
+           attrs_.status != "Closed";
 }
 
 TunnelConnectionAttributes MeshForwarder::GetAttributes() const {
     std::lock_guard<std::mutex> lock(mu_);
-    return attrs_;
+    TunnelConnectionAttributes copy = attrs_;
+    copy.healthy = running_.load() && SocketValid(listen_sock_) && attrs_.status != kStatusError &&
+                   attrs_.status != "Closed";
+    return copy;
 }
 
 } // namespace duckdb

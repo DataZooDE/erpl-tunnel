@@ -291,9 +291,20 @@ unique_ptr<FunctionData> TunnelPeersBind(ClientContext &context, TableFunctionBi
                                          vector<LogicalType> &return_types, duckdb_compat::BindNames &names) {
     PostHogTelemetry::Instance().RecordFunctionCall("tunnel_peers");
     PeersSchema(return_types, names);
+    std::string tag_filter;
+    bool online_only = false;
+    auto tag_it = input.named_parameters.find("tag");
+    if (tag_it != input.named_parameters.end() && !tag_it->second.IsNull()) {
+        tag_filter = tag_it->second.ToString();
+    }
+    auto online_it = input.named_parameters.find("online_only");
+    if (online_it != input.named_parameters.end() && !online_it->second.IsNull()) {
+        online_only = online_it->second.GetValue<bool>();
+    }
     auto secret_name = GetTunnelSecretNameFromParams(input);
     auto backend = MeshBackendFromSecret(context, secret_name);
     auto rows = ParseMeshPeersJson(backend->PeersJson());
+    rows = FilterMeshPeers(rows, tag_filter, online_only);
     return make_uniq<MeshPeersBindData>(std::move(rows));
 }
 
@@ -360,7 +371,10 @@ PragmaFunction CreateMeshActivatePragma() {
 }
 
 TableFunction CreateTunnelPeersFunction() {
-    return MakeMeshTableFunction("tunnel_peers", DATAZOO_GUARD(QUACK_TUNNEL_BANNER, TunnelPeersBind));
+    auto fn = MakeMeshTableFunction("tunnel_peers", DATAZOO_GUARD(QUACK_TUNNEL_BANNER, TunnelPeersBind));
+    duckdb_compat::AddNamedParameter(fn, "tag", LogicalType::VARCHAR);
+    duckdb_compat::AddNamedParameter(fn, "online_only", LogicalType::BOOLEAN);
+    return fn;
 }
 
 TableFunction CreateTunnelSelfFunction() {

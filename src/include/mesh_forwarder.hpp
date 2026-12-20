@@ -39,6 +39,7 @@ public:
 
     TunnelConnectionAttributes GetAttributes() const override;
     bool IsActive() const override { return running_.load(); }
+    bool IsHealthy() const override;
 
 private:
     void AcceptLoop();

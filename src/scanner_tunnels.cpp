@@ -21,6 +21,7 @@ unique_ptr<FunctionData> ListTunnelsBind(ClientContext &context, TableFunctionBi
     return_types.push_back(LogicalType::VARCHAR);   // bind_addr
     return_types.push_back(LogicalType::VARCHAR);   // local_host
     return_types.push_back(LogicalType::VARCHAR);   // status
+    return_types.push_back(LogicalType::BOOLEAN);   // healthy
 
     names.emplace_back("tunnel_id");
     names.emplace_back("backend");
@@ -34,6 +35,7 @@ unique_ptr<FunctionData> ListTunnelsBind(ClientContext &context, TableFunctionBi
     names.emplace_back("bind_addr");
     names.emplace_back("local_host");
     names.emplace_back("status");
+    names.emplace_back("healthy");
     
     // Get the list of tunnels with detailed information from the tunnel manager
     std::vector<std::pair<int64_t, TunnelConnectionAttributes>> tunnels;

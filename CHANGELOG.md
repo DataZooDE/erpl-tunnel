@@ -31,10 +31,29 @@ from source if you need them (musl is SSH-only).
 
 ### Fixed
 
+- **[ssh]** Serialized all `libssh2_*` calls on a tunnel's `LIBSSH2_SESSION*` behind `session_mutex_` after switching
+  the session to non-blocking mode in `StartWorker()`. `select()` and local socket I/O stay strictly outside the
+  mutex, `direct_tcpip_ex` and `libssh2_channel_write` retry on `LIBSSH2_ERROR_EAGAIN`, client half-close sends
+  SSH channel EOF instead of truncating responses, and finished forwarding threads are reaped opportunistically.
+  Multiple concurrent TCP/HTTP streams over a single `tunnel_import` SSH tunnel now run safely without libssh2
+  races or corruption.
 - **[tailscale]** A mesh call after a failed join (the 90 s `Up` timed out: control server unreachable, network
   not ready at boot) no longer starts a second `tsnet.Server` for the same node. The first one keeps running and
   retrying in the background and owns the state dir; the retry now waits on it again, so a caller can retry
   `tunnel_self` on the same secret until the node comes up.
+
+### Added
+
+- **[ssh/mesh]** `PRAGMA tunnel_import` now accepts `local_port = 0` or an omitted `local_port` to bind an
+  OS-assigned ephemeral loopback port synchronously (`getsockname()` readback updates `tunnels().local_port`
+  immediately before returning, for both SSH and Tailscale/NetBird).
+- **[sql]** `tunnels()` appends a structured `healthy BOOLEAN` final column (13th column) reflecting live
+  listening/exporting state without parsing status strings.
+- **[mesh]** `tunnel_peers()` accepts optional named parameters `tag` (normalized `tag:` prefix, case-insensitive)
+  and `online_only` (`BOOLEAN`) while preserving full compatibility with 1-argument calls.
+- **[netbird]** Implemented `mesh_peers_json` using NetBird's `client.Status().ToProto().GetPeers()` so
+  `tunnel_peers()` enumerates real NetBird peers (`host_name`, `dns_name`, `mesh_ip` with IPv6 fallback and CIDR
+  stripping, `online`, empty `tags`).
 
 ### Security
 

@@ -17,7 +17,7 @@ user-invocable: false
 ```sql
 -- check:offline
 LOAD quack_tunnel;
-SELECT tunnel_id, backend, direction, remote_host, remote_port, local_port, bind_addr, status FROM tunnels();
+SELECT tunnel_id, backend, direction, remote_host, remote_port, local_port, bind_addr, status, healthy FROM tunnels();
 ```
 
 Closing (both idempotent):

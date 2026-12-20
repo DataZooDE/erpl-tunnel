@@ -194,7 +194,8 @@ static void RegisterTunnelFunctions(ExtensionLoader &loader) {
         loader, CreateTunnelImportPragma(),
         {TunnelDoc("Bring a remote service to a local port; returns (tunnel_id, message). "
                    "Named parameters: secret, remote_host, remote_port, local_port, timeout, bind_all. "
-                   "Binds 127.0.0.1 unless bind_all is true.",
+                   "Omitting local_port or passing 0 binds an OS-assigned ephemeral loopback port "
+                   "(read back via tunnels().local_port). Binds 127.0.0.1 unless bind_all is true.",
                    {"PRAGMA tunnel_import(secret = 'bastion', remote_host = 'db.internal', "
                     "remote_port = 5432, local_port = 15432);"})});
     RegisterPragmaReplacing(
@@ -228,7 +229,7 @@ static void RegisterTunnelFunctions(ExtensionLoader &loader) {
     {
         CreateTableFunctionInfo info(CreateTunnelsTableFunction());
         FunctionDescription desc;
-        desc.description = "List all active tunnels (SSH and mesh) with their backend, connection details, and status.";
+        desc.description = "List all active tunnels (SSH and mesh) with their backend, connection details, status, and healthy flag.";
         desc.examples    = {"SELECT * FROM tunnels()"};
         desc.categories  = {"tunnel"};
         info.descriptions.push_back(std::move(desc));
@@ -246,8 +247,9 @@ static void RegisterTunnelFunctions(ExtensionLoader &loader) {
     {
         CreateTableFunctionInfo info(CreateTunnelPeersFunction());
         FunctionDescription desc;
-        desc.description = "Enumerate mesh peers for a tunnel secret (peer-local, no API token).";
-        desc.examples    = {"SELECT * FROM tunnel_peers(secret = 'ts')"};
+        desc.description = "Enumerate mesh peers for a tunnel secret (peer-local, no API token). Optional filters: tag, online_only.";
+        desc.examples    = {"SELECT * FROM tunnel_peers(secret = 'ts')",
+                            "SELECT * FROM tunnel_peers(secret = 'ts', tag = 'tag:quack-tunnel', online_only = true)"};
         desc.categories  = {"tunnel", "mesh"};
         info.descriptions.push_back(std::move(desc));
         // Same reason as RegisterPragmaReplacing: this overload keeps CreateInfo's

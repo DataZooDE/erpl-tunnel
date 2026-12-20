@@ -17,6 +17,7 @@
 #endif
 
 #include <atomic>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -77,6 +78,8 @@ struct TunnelConnectionAttributes {
     std::string host_key_fingerprint;
     std::string host_key_type;
     bool host_key_verified{false};
+    // Live health flag derived from tunnel handle state (active && !errored).
+    bool healthy{false};
 
     bool operator==(const TunnelConnectionAttributes& other) const {
         return backend == other.backend &&
@@ -93,7 +96,8 @@ struct TunnelConnectionAttributes {
                error_message == other.error_message &&
                host_key_fingerprint == other.host_key_fingerprint &&
                host_key_type == other.host_key_type &&
-               host_key_verified == other.host_key_verified;
+               host_key_verified == other.host_key_verified &&
+               healthy == other.healthy;
     }
 
     bool operator!=(const TunnelConnectionAttributes& other) const {
@@ -108,20 +112,20 @@ struct TunnelConnectionAttributes {
  * and managing SSH tunnel connections. It handles authentication,
  * connection establishment, data forwarding, and cleanup.
  * 
- * Thread Safety: This class is not thread-safe. External synchronization
- * is required when accessing from multiple threads.
+ * Thread Safety: Once StartWorker() returns, every libssh2_* call on session_
+ * is serialized under session_mutex_ with the session in non-blocking mode and
+ * all select()/socket I/O kept outside the mutex. attributes_ is guarded by
+ * attrs_mutex_. Always held via std::shared_ptr<TunnelConnection>.
  */
 class TunnelConnection {
 public:
     TunnelConnection();
     
-    // Disable copy constructor and assignment operator
+    // Non-copyable and non-movable (owns mutexes and worker threads).
     TunnelConnection(const TunnelConnection&) = delete;
     TunnelConnection& operator=(const TunnelConnection&) = delete;
-    
-    // Allow move constructor and assignment
-    TunnelConnection(TunnelConnection&&) noexcept;
-    TunnelConnection& operator=(TunnelConnection&&) noexcept;
+    TunnelConnection(TunnelConnection&&) = delete;
+    TunnelConnection& operator=(TunnelConnection&&) = delete;
     
     ~TunnelConnection();
 
@@ -130,6 +134,7 @@ public:
                  const std::string& remote_host, int32_t remote_port, int32_t local_port);
     void Close();
     bool IsConnected() const noexcept;
+    bool IsHealthy() const noexcept;
     
     // Status and attributes
     TunnelConnectionAttributes GetAttributes() const noexcept;
@@ -144,6 +149,7 @@ public:
     // Bind the local listener to all interfaces (0.0.0.0) instead of the default
     // loopback (127.0.0.1). Opt-in only (FR-2/ADR-006). Call before StartWorker.
     void SetBindAll(bool bind_all) noexcept {
+        std::lock_guard<std::mutex> lock(attrs_mutex_);
         attributes_.bind_addr = bind_all ? "0.0.0.0" : "127.0.0.1";
     }
 
@@ -163,11 +169,13 @@ public:
     bool TestTunnelConnection(int32_t timeout_seconds = kDefaultTimeoutSeconds);
 
 private:
-    // Worker thread function
-    void WorkerFunction();
+    // Worker thread function. Signals bind_promise once listen() succeeds (with
+    // local_port populated from getsockname()) or fails with an error message.
+    void WorkerFunction(std::promise<std::string> bind_promise);
     
     // Internal methods
     void ForwardData(int32_t client_socket, LIBSSH2_CHANNEL* channel);
+    void ReapFinishedWorkers();
     
     // Socket helpers
     int32_t CreateSocket();
@@ -178,13 +186,19 @@ private:
                                     const std::string& ssh_user, const std::string& remote_host,
                                     int32_t remote_port, int32_t local_port) const;
     
-    // SSH connection state
+    // SSH connection state. session_mutex_ guards every libssh2_* call once the
+    // session enters non-blocking mode in StartWorker(). Never held across select(),
+    // local socket I/O, sleep_for(), or thread::join().
     LIBSSH2_SESSION* session_{nullptr};
+    mutable std::mutex session_mutex_;
     int32_t ssh_socket_{-1};
     std::atomic<bool> is_connected_{false};
     std::atomic<bool> is_running_{false};
+    std::atomic<bool> listener_ready_{false};
+    std::atomic<bool> has_error_{false};
     
-    // Connection attributes
+    // Connection attributes (leaf lock: never acquires another lock while held).
+    mutable std::mutex attrs_mutex_;
     TunnelConnectionAttributes attributes_;
     std::string expected_host_key_fingerprint_;
     
@@ -193,8 +207,13 @@ private:
 
     // Per-connection forwarding workers. erpl detached these (fire-and-forget),
     // leaking threads that outlived Close(). We track and join them for
-    // deterministic teardown (FR-5/§8.3).
-    std::vector<std::thread> forward_threads_;
+    // deterministic teardown (FR-5/§8.3), and reap finished workers
+    // opportunistically in WorkerFunction().
+    struct ForwardWorker {
+        std::thread thread;
+        std::shared_ptr<std::atomic<bool>> done;
+    };
+    std::vector<ForwardWorker> forward_threads_;
     std::mutex forward_threads_mutex_;
 };
 

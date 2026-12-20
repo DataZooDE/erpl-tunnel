@@ -49,6 +49,7 @@ public:
         output.SetValue(9, 0, Value(tunnel_info.second.bind_addr));                 // bind_addr
         output.SetValue(10, 0, Value(tunnel_info.second.local_host));               // local_host
         output.SetValue(11, 0, Value(tunnel_info.second.status));                   // status
+        output.SetValue(12, 0, Value::BOOLEAN(tunnel_info.second.healthy));         // healthy
 
         current_row++;
     }

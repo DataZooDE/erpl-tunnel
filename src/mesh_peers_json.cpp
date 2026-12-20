@@ -2,6 +2,8 @@
 
 #include "yyjson.hpp"
 
+#include <cctype>
+
 using namespace duckdb_yyjson; // NOLINT
 
 namespace duckdb {
@@ -57,6 +59,58 @@ std::vector<MeshPeer> ParseMeshPeersJson(const std::string &json) {
     }
     yyjson_doc_free(doc);
     return rows;
+}
+
+std::string NormalizeMeshTag(const std::string &raw) {
+    size_t start = 0;
+    while (start < raw.size() && std::isspace(static_cast<unsigned char>(raw[start]))) {
+        start++;
+    }
+    size_t end = raw.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(raw[end - 1]))) {
+        end--;
+    }
+    if (start == end) {
+        return std::string();
+    }
+    std::string normalized;
+    normalized.reserve((end - start) + 4);
+    for (size_t i = start; i < end; i++) {
+        normalized.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(raw[i]))));
+    }
+    if (normalized.rfind("tag:", 0) != 0) {
+        normalized.insert(0, "tag:");
+    }
+    if (normalized == "tag:") {
+        return std::string();
+    }
+    return normalized;
+}
+
+std::vector<MeshPeer> FilterMeshPeers(const std::vector<MeshPeer> &rows, const std::string &tag,
+                                      bool online_only) {
+    const std::string wanted_tag = NormalizeMeshTag(tag);
+    std::vector<MeshPeer> filtered;
+    filtered.reserve(rows.size());
+    for (const auto &row : rows) {
+        if (online_only && !row.online) {
+            continue;
+        }
+        if (!wanted_tag.empty()) {
+            bool matched = false;
+            for (const auto &t : row.tags) {
+                if (NormalizeMeshTag(t) == wanted_tag) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                continue;
+            }
+        }
+        filtered.push_back(row);
+    }
+    return filtered;
 }
 
 } // namespace duckdb
