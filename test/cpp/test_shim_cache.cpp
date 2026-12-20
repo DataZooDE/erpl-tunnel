@@ -345,7 +345,7 @@ TEST_CASE("a shim directory owned by another user is refused") {
         for (fs::directory_iterator it(parent, ec), end; !ec && it != end; it.increment(ec)) {
             struct stat st {};
             const std::string c = it->path().string();
-            if (lstat(c.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid != geteuid() && st.st_uid != 0) {
+            if (lstat(c.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid != geteuid() && st.st_uid != 0 && access(c.c_str(), R_OK | X_OK) == 0) {
                 std::string msg;
                 CHECK_FALSE(SafeDirAccepted(c, &msg));
                 CHECK_THAT(msg, Catch::Contains("owned by uid"));

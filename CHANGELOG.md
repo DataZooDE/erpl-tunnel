@@ -19,6 +19,8 @@ from source if you need them (musl is SSH-only).
 
 ## Unreleased
 
+## v2026.12.20
+
 ### Changed
 
 - **Renamed `erpl_tunnel` → `quack_tunnel` (`DataZooDE/quack-tunnel`).** Extension name, C++ header/namespace,
