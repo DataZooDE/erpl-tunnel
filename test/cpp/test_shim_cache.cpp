@@ -32,7 +32,7 @@
 #endif
 
 namespace fs = std::filesystem;
-using namespace erpl_tunnel;
+using namespace quack_tunnel;
 
 namespace {
 
@@ -220,7 +220,7 @@ TEST_CASE("ShimHandleMatchesBlob compares bytes, not just the size") {
     CloseVerifiedShim(f);
 }
 
-// --- erpl_tunnel_shim_directory value -------------------------------------------
+// --- quack_tunnel_shim_directory value -------------------------------------------
 
 TEST_CASE("the shim directory setting must be empty or an absolute path") {
     CHECK(IsAbsoluteShimDirectory("")); // empty = the platform default

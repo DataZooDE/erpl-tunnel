@@ -1,11 +1,11 @@
 # name: test/sql/tunnel_function_docs.test
-# description: Every function erpl_tunnel registers documents itself in duckdb_functions()
+# description: Every function quack_tunnel registers documents itself in duckdb_functions()
 # group: [tunnel]
 
-require erpl_tunnel
+require quack_tunnel
 
 statement ok
-LOAD erpl_tunnel
+LOAD quack_tunnel
 
 # ============================================================================
 # Pragmas carry descriptions

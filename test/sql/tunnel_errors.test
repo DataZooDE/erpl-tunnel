@@ -4,7 +4,7 @@
 #              actionably instead of erpl's silent localhost/agent default.
 # group: [tunnel]
 
-require erpl_tunnel
+require quack_tunnel
 
 # --- §8.2: a missing secret must be a hard, actionable error, never the silent
 #           localhost+agent default erpl used. ------------------------------------

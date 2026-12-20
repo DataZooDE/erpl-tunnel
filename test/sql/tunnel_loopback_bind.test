@@ -4,7 +4,7 @@
 #              Real SSH server required (docker sshd); self-skips without env.
 # group: [tunnel]
 
-require erpl_tunnel
+require quack_tunnel
 
 require-env ERPL_SSH_HOST
 

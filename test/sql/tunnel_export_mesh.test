@@ -7,10 +7,10 @@
 #              different (correct, but different) error.
 # group: [tunnel]
 
-require erpl_tunnel
+require quack_tunnel
 
 # Set in the mesh CI jobs; unset elsewhere, so SSH-only builds skip this file.
-require-env ERPL_TUNNEL_MESH
+require-env QUACK_TUNNEL_MESH
 
 statement ok
 CREATE SECRET m_ssh (TYPE ssh_tunnel, host 'bastion.invalid', user 'jump', password 'pw');
