@@ -27,10 +27,11 @@ secret's transport. Anything that can talk to `localhost:<local_port>` then reac
 4. **On a mesh, `remote_host` is a peer name or mesh IP**; over SSH it is resolved *on the bastion*, so internal
    names work there.
 
-## `PRAGMA tunnel_import(secret = …, remote_host = …, remote_port = …, local_port = … [, timeout, bind_all])`
+## `PRAGMA tunnel_import(secret = …, remote_host = …, remote_port = … [, local_port, timeout, bind_all])`
 
-Returns `(tunnel_id, message)`. `timeout` (seconds) bounds the wait for the listener. `tunnel_create` is a
-deprecated alias.
+Returns `(tunnel_id, message)`. Omit `local_port` or pass `local_port = 0` to bind an OS-assigned ephemeral
+loopback port and read it back from `tunnels().local_port`. `timeout` (seconds) bounds the wait for the
+listener. `tunnel_create` is a deprecated alias.
 
 ## SAP through a bastion
 
@@ -77,10 +78,13 @@ hop). Only the publisher's default catalog is served.
 
 ```sql
 -- check:skip (needs a mesh account)
-SELECT host_name, dns_name, mesh_ip, tags, online FROM tunnel_peers(secret = 'ts');   -- Tailscale; NetBird returns none
-SELECT * FROM tunnel_self(secret = 'ts');                                              -- your own address
+SELECT host_name, dns_name, mesh_ip, tags, online
+FROM tunnel_peers(secret = 'ts', tag = 'tag:quack-tunnel', online_only = true);  -- Tailscale; omit tag for NetBird
+SELECT * FROM tunnel_self(secret = 'ts');                                        -- your own address
 ```
 
-Filter peers by tag or a naming convention (`hostname` per role) and import from the chosen `mesh_ip`.
+Filter peers by optional `tag` (normalized `tag:` prefix, case-insensitive) and `online_only` (`BOOLEAN`), or by
+a naming convention (`hostname` per role), and import from the chosen `mesh_ip`. NetBird returns peers with empty
+`tags` (access groups are managed server-side).
 
 See also: `quack-tunnel-setup`, `quack-tunnel-export`, `quack-tunnel-operate`.

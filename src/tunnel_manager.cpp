@@ -69,13 +69,12 @@ int64_t TunnelManager::CreateTunnel(const TunnelAuthParams &auth_params,
             throw IOException("SSH authentication failed: " + connection->GetErrorMessage());
         }
         
-        // Start the tunnel worker thread
+        // Start the tunnel worker thread. StartWorker() waits synchronously for
+        // bind(), getsockname(), and listen(), so local_port (when requested as 0)
+        // is populated immediately and bind failures throw right away.
         connection->StartWorker();
-        
-        // Give the worker thread a moment to start up
-        std::this_thread::sleep_for(std::chrono::milliseconds(500));
-        
-        // Wait for the tunnel to be actually ready by testing the connection
+
+        // Wait for the tunnel listener to accept a loopback probe.
         if (!connection->TestTunnelConnection(timeout_seconds)) {
             connection->Close();
             throw IOException(
@@ -148,7 +147,12 @@ int64_t TunnelManager::CreateSshExport(const TunnelAuthParams &auth_params,
 TunnelConnectionAttributes TunnelManager::GetTunnelAttributes(int64_t tunnel_id) const {
     std::lock_guard<std::mutex> lock(tunnels_mutex);
     auto it = tunnels.find(tunnel_id);
-    return it == tunnels.end() ? TunnelConnectionAttributes() : it->second->GetAttributes();
+    if (it == tunnels.end()) {
+        return TunnelConnectionAttributes();
+    }
+    auto attrs = it->second->GetAttributes();
+    attrs.healthy = it->second->IsHealthy();
+    return attrs;
 }
 
 int TunnelManager::GetTunnelBoundPort(int64_t tunnel_id) const {
@@ -206,7 +210,9 @@ std::vector<std::pair<int64_t, TunnelConnectionAttributes>> TunnelManager::ListT
     std::vector<std::pair<int64_t, TunnelConnectionAttributes>> result;
     result.reserve(tunnels.size());
     for (const auto &pair : tunnels) {
-        result.emplace_back(pair.first, pair.second->GetAttributes());
+        auto attrs = pair.second->GetAttributes();
+        attrs.healthy = pair.second->IsHealthy();
+        result.emplace_back(pair.first, std::move(attrs));
     }
     return result;
 }

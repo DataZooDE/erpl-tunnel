@@ -231,11 +231,11 @@ changes run `claude --plugin-dir ./plugins/quack-tunnel`.
 
 | Function | Kind | What it does |
 |---|---|---|
-| `tunnel_import(secret, remote_host, remote_port, local_port [, timeout, bind_all])` | pragma | Bring a remote service to a local port; returns `(tunnel_id, message)`. Alias: `tunnel_create`. |
+| `tunnel_import(secret, remote_host, remote_port [, local_port, timeout, bind_all])` | pragma | Bring a remote service to a local port; returns `(tunnel_id, message)`. Omitting `local_port` or passing `0` binds an OS-assigned ephemeral loopback port (read back from `tunnels().local_port`). Alias: `tunnel_create`. |
 | `tunnel_export(secret, local_port [, local_host, remote_port, remote_host, timeout])` | pragma | Publish a local port onto the network; returns `(tunnel_id, remote_port, message)`. |
-| `tunnels()` | table | Active tunnels both ways: `tunnel_id, backend, direction, remote_host, remote_port, local_host, local_port, bind_addr, status` (plus `ssh_host/ssh_port/ssh_user` for SSH). |
+| `tunnels()` | table | Active tunnels both ways: `tunnel_id, backend, direction, remote_host, remote_port, local_host, local_port, bind_addr, status, healthy` (plus `ssh_host/ssh_port/ssh_user` for SSH). `healthy` is a structured `BOOLEAN` reflecting live listening/exporting state. |
 | `tunnel_close(id)` / `tunnel_close_all` | pragma | Close one / all tunnels (idempotent). |
-| `tunnel_peers(secret)` † | table | Mesh peers (peer-local, no API token): `backend, host_name, dns_name, mesh_ip, tags, online`. Tailscale today; NetBird returns an empty set (the embed API exposes no peer list — use `tunnel_self` for your own address, and the dashboard for others). |
+| `tunnel_peers(secret [, tag, online_only])` † | table | Mesh peers (peer-local, no API token): `backend, host_name, dns_name, mesh_ip, tags, online`. Supports both Tailscale and NetBird (`tags` is empty on NetBird, which manages access groups server-side). Optional `tag` (normalized `tag:` prefix, case-insensitive) and `online_only` filters run server-side in C++. |
 | `tunnel_self(secret)` † | table | This node's own mesh identity — including the `mesh_ip` peers should dial. |
 | `tunnel_mesh_activate('tailscale'\|'netbird')` † | pragma | *Advanced* — load a mesh backend now and pin this process to it. Normally automatic on first `tunnel_import`/`tunnel_peers`; use it to surface load errors early or to pin the one mesh. It does not check credentials — `tunnel_self(secret)` does. |
 

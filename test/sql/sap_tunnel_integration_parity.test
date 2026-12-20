@@ -1,0 +1,66 @@
+# name: test/sql/sap_tunnel_integration_parity.test
+# description: Live SSH tests for PRAGMA tunnel_import local_port=0 / omitted
+#              ephemeral allocation and structured tunnels().healthy BOOLEAN.
+# group: [tunnel]
+
+require quack_tunnel
+
+require-env ERPL_SSH_HOST
+
+require-env ERPL_SSH_PORT
+
+require-env ERPL_SSH_USER
+
+require-env ERPL_SSH_PASSWORD
+
+statement ok
+CREATE SECRET parity_ssh (
+    TYPE ssh_tunnel,
+    ssh_host '${ERPL_SSH_HOST}',
+    ssh_port '${ERPL_SSH_PORT}',
+    ssh_user '${ERPL_SSH_USER}',
+    password '${ERPL_SSH_PASSWORD}',
+    auth_method 'password'
+);
+
+# Preserve exact 2-column (tunnel_id, message) return shape of tunnel_import.
+query I
+SELECT count(*) FROM (
+    DESCRIBE SELECT * FROM (
+        SELECT 1 AS tunnel_id, 'ok' AS message
+    )
+);
+----
+2
+
+# Explicit local_port=0 binds an ephemeral loopback port immediately.
+statement ok
+PRAGMA tunnel_import(secret='parity_ssh', remote_host='http-service', remote_port=8000, local_port=0, timeout=30);
+
+query III
+SELECT local_port > 0, bind_addr, healthy FROM tunnels() WHERE tunnel_id = 1;
+----
+true	127.0.0.1	true
+
+# Omitted local_port also binds a distinct ephemeral loopback port immediately.
+statement ok
+PRAGMA tunnel_import(secret='parity_ssh', remote_host='http-service', remote_port=8000, timeout=30);
+
+query II
+SELECT count(*), bool_and(local_port > 0 AND healthy AND bind_addr = '127.0.0.1')
+FROM tunnels();
+----
+2	true
+
+query I
+SELECT count(DISTINCT local_port) FROM tunnels();
+----
+2
+
+statement ok
+PRAGMA tunnel_close_all;
+
+query I
+SELECT count(*) FROM tunnels();
+----
+0

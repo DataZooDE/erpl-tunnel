@@ -24,4 +24,13 @@ struct MeshPeer {
 // error. Non-object array elements are skipped; unknown keys are ignored.
 std::vector<MeshPeer> ParseMeshPeersJson(const std::string &json);
 
+// Normalize a mesh tag for case-insensitive matching ("quack-tunnel" ->
+// "tag:quack-tunnel", "  TAG:Foo  " -> "tag:foo", empty/whitespace/"tag:" -> "").
+std::string NormalizeMeshTag(const std::string &raw);
+
+// Filter mesh peers by optional normalized tag (empty = no tag filter) and
+// online_only flag.
+std::vector<MeshPeer> FilterMeshPeers(const std::vector<MeshPeer> &rows, const std::string &tag,
+                                      bool online_only);
+
 } // namespace duckdb

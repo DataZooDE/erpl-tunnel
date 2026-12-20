@@ -37,12 +37,19 @@ string TunnelCreate(ClientContext &context, const FunctionParameters &parameters
         }
     }
 
-    if (remote_host.empty() || remote_port == 0 || local_port == 0) {
+    if (remote_host.empty() || remote_port <= 0) {
         throw InvalidInputException(
-            "tunnel_import requires remote_host, remote_port, and local_port. Example:\n"
+            "tunnel_import requires remote_host and remote_port. Example:\n"
             "  PRAGMA tunnel_import(secret='my_secret', remote_host='host.internal', "
-            "remote_port=8000, local_port=9000 [, timeout=60, bind_all=false]);\n"
+            "remote_port=8000 [, local_port=0, timeout=60, bind_all=false]);\n"
+            "Omitting local_port or passing local_port=0 binds an OS-assigned ephemeral "
+            "loopback port (read it back from tunnels().local_port).\n"
             "(named parameters use '=' — a PRAGMA does not accept ':=')");
+    }
+    if (local_port < 0 || local_port > kMaxPortNumber) {
+        throw InvalidInputException(
+            "tunnel_import: local_port must be between 0 and 65535 "
+            "(0 or omitted selects an OS-assigned ephemeral port).");
     }
 
     // Route by the secret's backend (ADR-003 uniform engine). Mesh secrets forward
