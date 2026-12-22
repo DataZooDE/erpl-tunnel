@@ -53,14 +53,14 @@ std::shared_ptr<MeshBackend> MeshBackendFromSecret(ClientContext &context,
 class MeshBackend {
 public:
     explicit MeshBackend(MeshOptions opts);
-    ~MeshBackend();
+    virtual ~MeshBackend();
 
     MeshBackend(const MeshBackend &) = delete;
     MeshBackend &operator=(const MeshBackend &) = delete;
 
     // Activate the shim (lazy dlopen + latch) and bring the node up. Idempotent.
     // Throws an actionable exception on failure (bad key, control unreachable, …).
-    void EnsureUp();
+    virtual void EnsureUp();
 
     // Dial host:port on the mesh; returns a connected OS stream handle the caller
     // owns and closes (fd on Unix, Winsock SOCKET on Windows).
@@ -68,13 +68,17 @@ public:
 
     // Publish local_host:local_port on this node's mesh address at mesh_port.
     // Returns an opaque handle to pass to Unexport. Throws actionably on failure.
-    long Export(int mesh_port, const std::string &local_host, int local_port);
-    void Unexport(long export_handle) noexcept;
+    virtual long Export(int mesh_port, const std::string &local_host, int local_port);
+    virtual void Unexport(long export_handle) noexcept;
 
     // Peer-local status as JSON (array for peers, object for self). Brings the
     // node up if needed.
     std::string PeersJson();
-    std::string SelfJson();
+    virtual std::string SelfJson();
+
+    // Query live self status and report whether this node is currently online.
+    // Returns false on empty status, parse error, or shim error.
+    virtual bool IsOnline();
 
     MeshKind Kind() const { return opts_.kind; }
 

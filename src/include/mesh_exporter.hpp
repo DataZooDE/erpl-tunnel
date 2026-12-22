@@ -33,6 +33,9 @@ public:
     // An export with no connections is still healthy — "active" means "listening",
     // otherwise CleanupInactiveTunnels would reap an idle but perfectly good export.
     bool IsActive() const override;
+    // Live health queries the backend outside mu_ while IsActive() stays listening_
+    // so a temporary disconnect reports unhealthy without reaping the export.
+    bool IsHealthy() const override;
 
 private:
     std::shared_ptr<MeshBackend> backend_;

@@ -103,3 +103,119 @@ func TestPeersFromNetBirdStatus_MappingAndFallbacks(t *testing.T) {
 	check(3, "unknown-state", "unknown-state.netbird.selfhosted", "100.64.1.40", false)
 	check(4, "solo-host", "solo-host", "", true)
 }
+
+func TestSelfFromNetBirdStatus(t *testing.T) {
+	fullStatus := func(mgmtConn, signalConn bool, ip, fqdn string) *nbproto.FullStatus {
+		return &nbproto.FullStatus{
+			ManagementState: &nbproto.ManagementState{Connected: mgmtConn},
+			SignalState:     &nbproto.SignalState{Connected: signalConn},
+			LocalPeerState: &nbproto.LocalPeerState{
+				IP:   ip,
+				Fqdn: fqdn,
+			},
+		}
+	}
+
+	cases := []struct {
+		name       string
+		host       string
+		up         bool
+		st         *nbproto.FullStatus
+		wantOnline bool
+		wantIP     string
+		wantDNS    string
+	}{
+		{
+			name:       "nil status while up reports offline",
+			host:       "node-a",
+			up:         true,
+			st:         nil,
+			wantOnline: false,
+		},
+		{
+			name:       "nil status while down reports offline",
+			host:       "node-a",
+			up:         false,
+			st:         nil,
+			wantOnline: false,
+		},
+		{
+			name:       "management down signal up reports offline",
+			host:       "node-a",
+			up:         true,
+			st:         fullStatus(false, true, "100.64.54.59/16", "node-a.netbird.selfhosted."),
+			wantOnline: false,
+			wantIP:     "100.64.54.59",
+			wantDNS:    "node-a.netbird.selfhosted",
+		},
+		{
+			name:       "management up signal down reports offline",
+			host:       "node-a",
+			up:         true,
+			st:         fullStatus(true, false, "100.64.54.59/16", "node-a.netbird.selfhosted."),
+			wantOnline: false,
+			wantIP:     "100.64.54.59",
+			wantDNS:    "node-a.netbird.selfhosted",
+		},
+		{
+			name:       "both down reports offline",
+			host:       "node-a",
+			up:         true,
+			st:         fullStatus(false, false, "100.64.54.59/16", "node-a.netbird.selfhosted."),
+			wantOnline: false,
+			wantIP:     "100.64.54.59",
+			wantDNS:    "node-a.netbird.selfhosted",
+		},
+		{
+			name:       "both up while node not up reports offline",
+			host:       "node-a",
+			up:         false,
+			st:         fullStatus(true, true, "100.64.54.59/16", "node-a.netbird.selfhosted."),
+			wantOnline: false,
+			wantIP:     "100.64.54.59",
+			wantDNS:    "node-a.netbird.selfhosted",
+		},
+		{
+			name:       "both up trims trailing dot and strips CIDR",
+			host:       "node-a",
+			up:         true,
+			st:         fullStatus(true, true, "100.64.54.59/16", "node-a.netbird.selfhosted."),
+			wantOnline: true,
+			wantIP:     "100.64.54.59",
+			wantDNS:    "node-a.netbird.selfhosted",
+		},
+		{
+			name:       "missing management and signal states report offline",
+			host:       "node-b",
+			up:         true,
+			st:         &nbproto.FullStatus{LocalPeerState: &nbproto.LocalPeerState{IP: "100.64.0.2", Fqdn: "node-b.netbird.cloud"}},
+			wantOnline: false,
+			wantIP:     "100.64.0.2",
+			wantDNS:    "node-b.netbird.cloud",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := selfFromNetBirdStatus(tc.host, tc.up, tc.st)
+			if got.Backend != "netbird" {
+				t.Errorf("Backend = %q, want %q", got.Backend, "netbird")
+			}
+			if got.HostName != tc.host {
+				t.Errorf("HostName = %q, want %q", got.HostName, tc.host)
+			}
+			if got.DNSName != tc.wantDNS {
+				t.Errorf("DNSName = %q, want %q", got.DNSName, tc.wantDNS)
+			}
+			if got.MeshIP != tc.wantIP {
+				t.Errorf("MeshIP = %q, want %q", got.MeshIP, tc.wantIP)
+			}
+			if got.Online != tc.wantOnline {
+				t.Errorf("Online = %v, want %v", got.Online, tc.wantOnline)
+			}
+			if got.Tags == nil || len(got.Tags) != 0 {
+				t.Errorf("Tags = %#v, want non-nil empty slice", got.Tags)
+			}
+		})
+	}
+}

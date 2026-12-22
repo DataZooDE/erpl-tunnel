@@ -446,6 +446,8 @@ func writeJSON(v interface{}, buf *C.char, length C.size_t, need *C.size_t) C.in
 	return 0
 }
 
+const meshStatusTimeout = 5 * time.Second
+
 //export mesh_peers_json
 func mesh_peers_json(h C.long, buf *C.char, length C.size_t, need *C.size_t) C.int {
 	n := get(h)
@@ -464,7 +466,9 @@ func mesh_peers_json(h C.long, buf *C.char, length C.size_t, need *C.size_t) C.i
 		n.setErr(err)
 		return 1
 	}
-	st, err := lc.Status(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), meshStatusTimeout)
+	defer cancel()
+	st, err := lc.Status(ctx)
 	if err != nil {
 		n.setErr(err)
 		return 1
@@ -490,7 +494,9 @@ func mesh_self_json(h C.long, buf *C.char, length C.size_t, need *C.size_t) C.in
 		n.setErr(err)
 		return 1
 	}
-	st, err := lc.Status(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), meshStatusTimeout)
+	defer cancel()
+	st, err := lc.Status(ctx)
 	if err != nil {
 		n.setErr(err)
 		return 1
