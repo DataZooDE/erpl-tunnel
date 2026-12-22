@@ -103,6 +103,14 @@ bool MeshExporter::IsActive() const {
     return listening_;
 }
 
+bool MeshExporter::IsHealthy() const {
+    if (!IsActive()) {
+        return false;
+    }
+    // Query backend_ outside mu_ so a status RPC never blocks GetAttributes()/Close().
+    return backend_ && backend_->IsOnline();
+}
+
 TunnelConnectionAttributes MeshExporter::GetAttributes() const {
     std::lock_guard<std::mutex> lock(mu_);
     return attrs_;

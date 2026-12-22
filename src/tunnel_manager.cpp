@@ -145,13 +145,19 @@ int64_t TunnelManager::CreateSshExport(const TunnelAuthParams &auth_params,
 }
 
 TunnelConnectionAttributes TunnelManager::GetTunnelAttributes(int64_t tunnel_id) const {
-    std::lock_guard<std::mutex> lock(tunnels_mutex);
-    auto it = tunnels.find(tunnel_id);
-    if (it == tunnels.end()) {
-        return TunnelConnectionAttributes();
+    std::shared_ptr<TunnelHandle> handle;
+    {
+        std::lock_guard<std::mutex> lock(tunnels_mutex);
+        auto it = tunnels.find(tunnel_id);
+        if (it == tunnels.end()) {
+            return TunnelConnectionAttributes();
+        }
+        handle = it->second;
     }
-    auto attrs = it->second->GetAttributes();
-    attrs.healthy = it->second->IsHealthy();
+    // Query outside tunnels_mutex so a live backend status check cannot block
+    // CreateTunnel()/CloseTunnel().
+    auto attrs = handle->GetAttributes();
+    attrs.healthy = handle->IsHealthy();
     return attrs;
 }
 
@@ -203,13 +209,22 @@ std::vector<std::pair<int64_t, string>> TunnelManager::ListTunnels() const {
 }
 
 std::vector<std::pair<int64_t, TunnelConnectionAttributes>> TunnelManager::ListTunnelsWithDetails() const {
-    std::unique_lock<std::mutex> lock(tunnels_mutex, std::try_to_lock);
-    if (!lock.owns_lock()) {
-        return {};
+    std::vector<std::pair<int64_t, std::shared_ptr<TunnelHandle>>> snapshot;
+    {
+        std::unique_lock<std::mutex> lock(tunnels_mutex, std::try_to_lock);
+        if (!lock.owns_lock()) {
+            return {};
+        }
+        snapshot.reserve(tunnels.size());
+        for (const auto &pair : tunnels) {
+            snapshot.emplace_back(pair.first, pair.second);
+        }
     }
+    // Query outside tunnels_mutex so a live backend status check cannot block
+    // CreateTunnel()/CloseTunnel().
     std::vector<std::pair<int64_t, TunnelConnectionAttributes>> result;
-    result.reserve(tunnels.size());
-    for (const auto &pair : tunnels) {
+    result.reserve(snapshot.size());
+    for (const auto &pair : snapshot) {
         auto attrs = pair.second->GetAttributes();
         attrs.healthy = pair.second->IsHealthy();
         result.emplace_back(pair.first, std::move(attrs));

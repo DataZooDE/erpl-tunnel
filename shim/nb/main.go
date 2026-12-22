@@ -393,6 +393,31 @@ func mesh_peers_json(h C.long, buf *C.char, length C.size_t, need *C.size_t) C.i
 	return writeJSON(peersFromNetBirdStatus(st.ToProto()), buf, length, need)
 }
 
+// selfFromNetBirdStatus converts NetBird's local peer status into the uniform
+// peer row expected by ParseMeshPeersJson. Live online status requires the node
+// to be up and both management and signal connections to be connected.
+func selfFromNetBirdStatus(host string, up bool, st *nbproto.FullStatus) peerJSON {
+	meshIP := ""
+	dnsName := ""
+	if lp := st.GetLocalPeerState(); lp != nil {
+		// LocalPeerState.IP is CIDR-ish ("100.64.54.59/16"); callers want a dialable
+		// address, and MeshExporter puts this straight into tunnels().remote_host.
+		meshIP = stripCIDR(lp.GetIP())
+		dnsName = strings.TrimSuffix(lp.GetFqdn(), ".")
+	}
+	online := up && st != nil &&
+		st.GetManagementState().GetConnected() &&
+		st.GetSignalState().GetConnected()
+	return peerJSON{
+		Backend:  "netbird",
+		HostName: host,
+		DNSName:  dnsName,
+		MeshIP:   meshIP,
+		Tags:     []string{},
+		Online:   online,
+	}
+}
+
 //export mesh_self_json
 func mesh_self_json(h C.long, buf *C.char, length C.size_t, need *C.size_t) C.int {
 	n := get(h)
@@ -409,27 +434,16 @@ func mesh_self_json(h C.long, buf *C.char, length C.size_t, need *C.size_t) C.in
 	// NetBird and left tunnel_export with no address to report — the export
 	// worked but nobody could discover where to reach it. LocalPeerState carries
 	// both the overlay IP and the FQDN.
-	meshIP := ""
-	dnsName := ""
-	if client != nil {
+	//
+	// If the node is down, client is nil, or Status() fails, pass nil so
+	// selfFromNetBirdStatus reports online=false rather than a stale cached `up`.
+	var protoStatus *nbproto.FullStatus
+	if up && client != nil {
 		if st, err := client.Status(); err == nil {
-			meshIP = st.LocalPeerState.IP
-			dnsName = st.LocalPeerState.FQDN
+			protoStatus = st.ToProto()
 		}
 	}
-	// LocalPeerState.IP is CIDR-ish ("100.64.54.59/16"); callers want a dialable
-	// address, and MeshExporter puts this straight into tunnels().remote_host.
-	meshIP = stripCIDR(meshIP)
-
-	self := map[string]interface{}{
-		"backend":   "netbird",
-		"host_name": host,
-		"dns_name":  dnsName,
-		"mesh_ip":   meshIP,
-		"tags":      []string{},
-		"online":    up,
-	}
-	return writeJSON(self, buf, length, need)
+	return writeJSON(selfFromNetBirdStatus(host, up, protoStatus), buf, length, need)
 }
 
 //export mesh_errmsg

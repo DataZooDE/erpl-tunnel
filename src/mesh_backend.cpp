@@ -159,6 +159,15 @@ std::string MeshBackend::SelfJson() {
     return std::string(buf.data());
 }
 
+bool MeshBackend::IsOnline() {
+    try {
+        auto rows = ParseMeshPeersJson("[" + SelfJson() + "]");
+        return !rows.empty() && rows.front().online;
+    } catch (const std::exception &) {
+        return false;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // tunnel_peers() / tunnel_self() table functions
 // ---------------------------------------------------------------------------
