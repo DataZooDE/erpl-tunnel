@@ -18,7 +18,7 @@
 #ifdef QUACK_TUNNEL_HAS_MESH
 #include "mesh_backend.hpp"
 #endif
-#include "telemetry.hpp"
+#include "telemetry_duckdb.hpp"
 #include "quack_tunnel_banner.hpp"
 
 // Needed for OPENSSL_init_ssl / OPENSSL_INIT_NO_ATEXIT
@@ -301,6 +301,8 @@ static void LoadInternal(ExtensionLoader &loader)
     // Anonymous, opt-out telemetry (SET erpl_telemetry_enabled=false to disable).
     // Standalone: use the shared posthog-telemetry library directly (no erpl_rfc
     // coupling / ../rfc/src/include), matching the erpl_idoc standalone pattern.
+    // Before any event: none is sent while enable_external_access is false.
+    FollowExternalAccess(loader.GetDatabaseInstance());
     PostHogTelemetry::Instance().SetProduct("quack_tunnel", QUACK_TUNNEL_VERSION, "oss");
     PostHogTelemetry::Instance().AssociateGroup("deployment", PostHogTelemetry::GetDistinctId());
     PostHogTelemetry::Instance().CaptureExtensionLoad("quack_tunnel", QUACK_TUNNEL_VERSION);
