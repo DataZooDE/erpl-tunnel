@@ -34,11 +34,13 @@ Who it is for: data engineers querying private SAP, Postgres, HTTP, or DuckLake 
 ```sql
 -- Start DuckDB with unsigned extensions enabled when loading from get.erpl.io or a local build:
 --   duckdb -unsigned
-INSTALL quack_tunnel FROM 'http://get.erpl.io';
+INSTALL quack_tunnel FROM 'https://get.erpl.io';
 LOAD quack_tunnel;
 ```
 
-> **Publication status.** [get.erpl.io](http://get.erpl.io) serves binaries for `{linux_amd64, linux_arm64, osx_arm64, windows_amd64} × {DuckDB v1.5.6, v2.0.1}` (plus `osx_amd64` on `v1.5.6`), all bundling SSH + Tailscale + NetBird. musl and wasm are **not published**; build from source for those (musl is SSH-only). The DuckDB Community Extensions submission is in progress. See [CHANGELOG.md](CHANGELOG.md) for releases.
+`https://` matters here: the binaries are unsigned, so TLS is what protects the download. DuckDB fetches its `httpfs` extension for it by itself; where that is disabled, run `INSTALL httpfs; LOAD httpfs;` first.
+
+> **Publication status.** [get.erpl.io](https://get.erpl.io) serves binaries for `{linux_amd64, linux_arm64, osx_arm64, windows_amd64} × {DuckDB v1.5.6, v2.0.1}` (plus `osx_amd64` on `v1.5.6`), all bundling SSH + Tailscale + NetBird. musl and wasm are **not published**; build from source for those (musl is SSH-only). The DuckDB Community Extensions submission is in progress. See [CHANGELOG.md](CHANGELOG.md) for releases.
 
 <details>
 <summary>Migrating from <code>erpl_tunnel</code>?</summary>
@@ -46,7 +48,7 @@ LOAD quack_tunnel;
 All SQL functions, pragmas, secret types (`TYPE tunnel`, `TYPE ssh_tunnel`), and telemetry settings (`erpl_telemetry_enabled`) are unchanged. Only the extension name, repository (`DataZooDE/quack-tunnel`), shim-directory setting (`quack_tunnel_shim_directory`), and default Tailscale tag (`tag:quack-tunnel`) changed.
 
 - **Community channel:** `erpl_tunnel` is aliased to `quack_tunnel` (`INSTALL erpl_tunnel FROM community; LOAD erpl_tunnel;` transparently loads `quack_tunnel`).
-- **`http://get.erpl.io` channel:** `erpl_tunnel` serves a redirect stub pointing to `quack_tunnel`.
+- **`https://get.erpl.io` channel:** `erpl_tunnel` serves a redirect stub pointing to `quack_tunnel`.
 - **Tailscale ACL change:** update `"tagOwners"` from `"tag:erpl-tunnel"` to **`"tag:quack-tunnel"`**.
 
 </details>
@@ -122,7 +124,7 @@ The examples above *consume* a service. The reverse publishes a DuckDB next to S
 **On the gateway node:**
 
 ```sql
-INSTALL 'erpl' FROM 'http://get.erpl.io'; LOAD 'erpl';
+INSTALL 'erpl' FROM 'https://get.erpl.io'; LOAD 'erpl';
 CREATE SECRET sap (TYPE sap_rfc, ASHOST 'sap.internal', SYSNR '00',
     CLIENT '100', USER 'DEVELOPER', PASSWD '…', LANG 'EN');
 

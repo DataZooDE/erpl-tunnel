@@ -136,7 +136,7 @@ instead.
 `quack`, and `quack_tunnel`:
 
 ```sql
-INSTALL 'erpl' FROM 'http://get.erpl.io'; LOAD 'erpl';
+INSTALL 'erpl' FROM 'https://get.erpl.io'; LOAD 'erpl';
 INSTALL quack; LOAD quack;
 LOAD quack_tunnel;
 

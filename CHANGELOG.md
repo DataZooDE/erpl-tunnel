@@ -3,12 +3,12 @@
 All notable changes to `quack_tunnel` *(formerly `erpl_tunnel`)* are documented here. Versions follow
 `vYYYY.MM.DD` (the date the binary set was cut). Same-day re-cuts append `.N`.
 
-Binaries are self-distributed via [get.erpl.io](http://get.erpl.io) for
+Binaries are self-distributed via [get.erpl.io](https://get.erpl.io) for
 `{linux_amd64, linux_arm64, osx_amd64, osx_arm64, windows_amd64} × {DuckDB v1.5.6}`
 and `{linux_amd64, linux_arm64, osx_arm64, windows_amd64} × {DuckDB v2.0.1}`. Install with:
 
 ```sql
-INSTALL quack_tunnel FROM 'http://get.erpl.io';
+INSTALL quack_tunnel FROM 'https://get.erpl.io';
 LOAD quack_tunnel;
 ```
 
@@ -28,7 +28,7 @@ from source if you need them (musl is SSH-only).
   (`tag:erpl-tunnel` → **`tag:quack-tunnel`**), shim-cache directory (`DataZoo/erpl-tunnel/shims` →
   `DataZoo/quack-tunnel/shims`), and setting `erpl_tunnel_shim_directory` → **`quack_tunnel_shim_directory`**
   have all been renamed. All SQL functions, pragmas, secret types (`TYPE tunnel`, `TYPE ssh_tunnel`), and
-  `erpl_telemetry_enabled` are unchanged. On `http://get.erpl.io`, `erpl_tunnel` serves a redirect stub pointing
+  `erpl_telemetry_enabled` are unchanged. On `https://get.erpl.io`, `erpl_tunnel` serves a redirect stub pointing
   to `quack_tunnel`.
 
 ### Fixed
@@ -145,7 +145,7 @@ from source if you need them (musl is SSH-only).
 - **[build]** The v1.5 binaries are now built against **DuckDB v1.5.6** (they were built
   against v1.5.5). The v1.4.5 LTS binaries are unchanged. There are no functional changes
   in this release: it moves the published v1.5 set to the current DuckDB so that
-  `INSTALL erpl_tunnel FROM 'http://get.erpl.io'` finds a build on v1.5.6. If you run
+  `INSTALL erpl_tunnel FROM 'https://get.erpl.io'` finds a build on v1.5.6. If you run
   DuckDB v1.5.5, stay on v2026.09.26.
 
 ## v2026.09.26
