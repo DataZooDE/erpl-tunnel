@@ -7,6 +7,10 @@ EXT_CONFIG=${PROJ_DIR}extension_config.cmake
 # vcpkg provides dependencies (libssh2, openssl).
 VCPKG_TOOLCHAIN_PATH?=${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake
 
+# DuckDB 2.0 requires an explicit version for release-stamped local artifacts.
+# Use the checked-out release tag; CI can still override this value.
+OVERRIDE_GIT_DESCRIBE ?= $(shell git -C $(PROJ_DIR)duckdb describe --tags --exact-match 2>/dev/null)
+
 # Include the Makefile from extension-ci-tools
 include extension-ci-tools/makefiles/duckdb_extension.Makefile
 
