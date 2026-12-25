@@ -105,7 +105,7 @@ SELECT * FROM remote.main.my_table;
 address, and the mesh already encrypts the hop.
 
 Over SSH, `tunnel_export` is a remote-forward (`ssh -R`): the SSH server binds the
-port, and `remote_host` chooses the bind address there.
+port on its loopback; `remote_host` chooses another bind address there.
 
 ## Good defaults, and how to change them
 

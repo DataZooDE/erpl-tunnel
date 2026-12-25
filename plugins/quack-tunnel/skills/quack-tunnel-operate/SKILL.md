@@ -47,7 +47,7 @@ Tunnels live as long as the DuckDB process.
 | `nothing is listening on 127.0.0.1:N` (SSH export) | Local service not started | Start it, then export. Mesh exports do not check — start the service first anyway |
 | `remote_host applies only to the ssh backend` | Mesh export | Drop `remote_host`; peers use `tunnel_self` |
 | SSH server refused the remote port | sshd forwarding policy, taken port, port < 1024 | `AllowTcpForwarding yes`, free port > 1024, or `remote_port = 0` |
-| Export reachable only on the SSH server | `GatewayPorts no` | `GatewayPorts yes` |
+| Export reachable only on the SSH server | Default, and `GatewayPorts no` | `GatewayPorts clientspecified` + `remote_host = '0.0.0.0'` (or `GatewayPorts yes`) |
 | Peer: TLS/handshake error on quack `ATTACH` | quack defaults to HTTPS remotely | `DISABLE_SSL true` |
 | Peer: `schema "lake" does not exist` | quack serves only the default catalog | Views in `main` |
 | Error mentioning the other mesh | One mesh per process | Separate processes for Tailscale and NetBird |

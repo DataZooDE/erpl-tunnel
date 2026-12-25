@@ -34,7 +34,7 @@ server.
 5. **`local_host` defaults to 127.0.0.1.** Any other value publishes *that* host (e.g. `local_host 'sap.internal'`
    with port 3300 publishes raw RFC to every peer allowed to reach the export).
 6. **On a mesh `remote_host` is rejected**; peers dial `tunnel_self(...).mesh_ip`. SSH exports bind the server's
-   loopback unless sshd has `GatewayPorts yes`; `AllowTcpForwarding` must allow remote forwards; `remote_port = 0`
+   loopback unless you pass another `remote_host` or sshd has `GatewayPorts yes`; `AllowTcpForwarding` must allow remote forwards; `remote_port = 0`
    lets the server choose.
 
 ## The SAP gateway pattern

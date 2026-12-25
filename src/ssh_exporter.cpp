@@ -13,7 +13,9 @@ SshExporter::SshExporter(TunnelAuthParams auth, std::string local_host, int loca
     attrs_.direction = "export";
     attrs_.local_host = std::move(local_host);
     attrs_.local_port = local_port;
-    attrs_.remote_host = std::move(remote_bind_host); // empty => let libssh2 use its default
+    // Without remote_host: the server's loopback only, like `ssh -R`. It has to be said,
+    // because libssh2 turns "no host" into a request for all interfaces (0.0.0.0).
+    attrs_.remote_host = remote_bind_host.empty() ? "localhost" : std::move(remote_bind_host);
     attrs_.remote_port = remote_port;
     attrs_.bind_addr = ""; // an export has no local listener
     attrs_.status = "Configuring";
@@ -46,7 +48,7 @@ void SshExporter::Start(int timeout_seconds) {
     OpenSshSession(auth_, timeout_seconds, "tunnel_export", session_, ssh_socket_, attrs_);
 
     int bound = 0;
-    listener_ = libssh2_channel_forward_listen_ex(session_, attrs_.remote_host.empty() ? nullptr : attrs_.remote_host.c_str(), attrs_.remote_port,
+    listener_ = libssh2_channel_forward_listen_ex(session_, attrs_.remote_host.c_str(), attrs_.remote_port,
                                                   &bound, 16);
     if (listener_ == nullptr) {
         // The server does not tell us WHICH of these it was, so name them all.

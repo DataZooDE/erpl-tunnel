@@ -26,6 +26,10 @@ LogLevel INFO
 AllowUsers root
 PermitEmptyPasswords no
 
+# The client chooses the bind address of a remote forward, so the export tests see
+# which address tunnel_export asks for (the default "no" would hide a wildcard).
+GatewayPorts clientspecified
+
 # Session settings
 X11Forwarding yes
 X11DisplayOffset 10

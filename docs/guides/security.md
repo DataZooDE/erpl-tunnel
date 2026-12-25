@@ -27,8 +27,9 @@ service allows.
 - **Export the narrowest thing that works.** `tunnel_export(local_port = 9494)`
   publishes exactly that port, not the machine. It is not a VPN route into your
   host, and it is never exposed to the public internet — on a mesh it is reachable
-  only by peers your control plane admits, and over SSH only per the server's
-  `GatewayPorts` policy.
+  only by peers your control plane admits, and over SSH only from the server itself,
+  unless you name another address in `remote_host` or the server has
+  `GatewayPorts yes`.
 - **Authenticate the service itself.** The tunnel proves *network reachability*,
   not identity. When exporting quack, `quack_serve` mints a token — treat it as a
   credential: pass it out of band, and pass `token => '…'` explicitly rather than

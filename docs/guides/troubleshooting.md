@@ -106,10 +106,10 @@ already taken on the server; or it is below 1024, which needs root there. Pick a
 free port above 1024, or pass `remote_port = 0` and read the port the server picked
 out of the returned row.
 
-**The export works but only from the SSH server itself** — that is `GatewayPorts no`,
-sshd's default, which binds the forward to the server's loopback. Set
-`GatewayPorts yes` (or `clientspecified` plus `remote_host = '0.0.0.0'`) to let other
-machines reach it. This applies to SSH only; a mesh export is reachable from every
+**The export works but only from the SSH server itself** — that is the default: without
+`remote_host` the server is asked for its loopback, and sshd's default `GatewayPorts no`
+allows nothing else. Set `GatewayPorts clientspecified` on the server and pass
+`remote_host = '0.0.0.0'` (or set `GatewayPorts yes`) to let other machines reach it. This applies to SSH only; a mesh export is reachable from every
 peer that policy allows.
 
 **`an inbound connection arrived but 127.0.0.1:N refused it`** — the export is fine

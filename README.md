@@ -226,7 +226,7 @@ For the SAP side, install the erpl plugin too (`/plugin marketplace add DataZooD
 
 **Import** when the data lives elsewhere and you want to query it: `remote_host`/`remote_port` are the service you want, `local_port` is the local address you get back for it (`0` or omitted requests an ephemeral port). This is `ssh -L`, applied uniformly to SSH, Tailscale, and NetBird.
 
-**Export** when *this* DuckDB is the thing worth reaching: publish `local_port` onto your mesh address (find it with `SELECT * FROM tunnel_self(secret = 'ts');`) or onto an SSH bastion (`ssh -R`). On a mesh, `remote_host` is rejected. Over SSH, `remote_port` defaults to `local_port`; pass `remote_port = 0` to let the server choose one and read it back from the returned row.
+**Export** when *this* DuckDB is the thing worth reaching: publish `local_port` onto your mesh address (find it with `SELECT * FROM tunnel_self(secret = 'ts');`) or onto an SSH bastion (`ssh -R`). On a mesh, `remote_host` is rejected. Over SSH, the port listens on the server's loopback unless you name another address in `remote_host` (and sshd's `GatewayPorts` allows it). `remote_port` defaults to `local_port`; pass `remote_port = 0` to let the server choose one and read it back from the returned row.
 
 `tunnel_create` is a deprecated alias of `tunnel_import`, kept so existing scripts keep working.
 
