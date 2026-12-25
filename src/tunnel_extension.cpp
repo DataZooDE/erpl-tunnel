@@ -62,7 +62,7 @@ std::unique_ptr<TunnelManager> g_tunnel_manager = std::make_unique<TunnelManager
 // CalVer version, matching the erpl / erpl-web scheme: git tags are vYYYY.MM.DD
 // (with an optional .N for same-day re-releases) and the same YYYY.MM.DD string is
 // stamped on telemetry (SetProduct + CaptureExtensionLoad). Bump on release.
-static constexpr const char *QUACK_TUNNEL_VERSION = "2026.12.20";
+static constexpr const char *QUACK_TUNNEL_VERSION = "2026.12.25";
 
 } // namespace duckdb
 
