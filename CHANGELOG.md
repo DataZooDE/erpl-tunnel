@@ -17,7 +17,7 @@ self-distributed binaries are not signed with DuckDB's key. Every published
 platform carries all three backends. musl and wasm are **not published** — build
 from source if you need them (musl is SSH-only).
 
-## Unreleased
+## v2026.12.25
 
 ### Changed
 
@@ -54,6 +54,10 @@ from source if you need them (musl is SSH-only).
 - Loading the extension into a second database of the same process no longer closes the tunnels of the first.
 - A server whose host-key fingerprint cannot be computed is refused, also when none is pinned; errors no longer
   repeat the redacted `private_key_path`.
+- **[mesh]** `tunnels().healthy` of a NetBird export shows the live state of the network, and a Tailscale status request
+  ends after 5 s instead of blocking `tunnels()`.
+- A telemetry server that hangs up no longer ends the process (`SIGPIPE`, Linux and macOS), and
+  `enable_external_access = false` also stops telemetry. Nothing is sent from CI unless `DATAZOO_TELEMETRY_IN_CI=1`.
 
 ## v2026.12.20
 
