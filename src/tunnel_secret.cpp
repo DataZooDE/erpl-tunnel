@@ -127,13 +127,8 @@ TunnelAuthParams ConvertTunnelSecretToAuthParams(const KeyValueSecret &duck_secr
     // Extract SSH port
     auto ssh_port_val = duck_secret.TryGetValue("ssh_port");
     if (!ssh_port_val.IsNull()) {
-        try {
-            auth_params.ssh_port = std::stoi(ssh_port_val.ToString());
-        } catch (const std::exception &) {
-            auth_params.ssh_port = 22; // Default SSH port
-        }
-    } else {
-        auth_params.ssh_port = 22; // Default SSH port
+        // Throws on anything that is not a number: the default port may belong to another server.
+        auth_params.ssh_port = ssh_port_val.DefaultCastAs(LogicalType::INTEGER).GetValue<int32_t>();
     }
     
     // Extract SSH user
