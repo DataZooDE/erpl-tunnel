@@ -88,8 +88,8 @@ void MeshBackend::EnsureUp() {
 }
 
 MeshStream MeshBackend::Dial(const std::string &host, int port) {
-    EnsureUp();
-    std::lock_guard<std::mutex> lock(mu_);
+    EnsureUp(); // api_ and node_ do not change after it
+    // Without mu_: an offline peer takes 30 s, and tunnels() and other connections would wait.
     MeshStream stream = kMeshStreamInvalid;
     if (api_->dial(node_, host.c_str(), port, &stream) != 0 || stream == kMeshStreamInvalid) {
         throw IOException("Tunnel: " + LastError());

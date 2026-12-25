@@ -41,6 +41,8 @@ from source if you need them (musl is SSH-only).
 - **[ssh/mesh]** A client that half-closes its connection to an SSH export or a mesh import gets the whole reply.
 - **[mesh]** Finished connections of an import are cleaned up while the tunnel runs, and `tunnel_close` no longer
   waits for ever for a client that stopped reading.
+- **[ssh/mesh]** `tunnels()` is never empty by accident while another thread opens or closes a tunnel, and does not
+  wait for a mesh peer that does not answer.
 - **[ssh]** On Windows another local process can no longer take over the port of an import (`SO_EXCLUSIVEADDRUSE`).
 - Loading the extension into a second database of the same process no longer closes the tunnels of the first.
 - A server whose host-key fingerprint cannot be computed is refused, also when none is pinned; errors no longer

@@ -115,10 +115,7 @@ bool TunnelManager::CloseTunnel(int64_t tunnel_id) {
 std::vector<std::pair<int64_t, TunnelConnectionAttributes>> TunnelManager::ListTunnelsWithDetails() const {
     std::vector<std::pair<int64_t, std::shared_ptr<TunnelHandle>>> snapshot;
     {
-        std::unique_lock<std::mutex> lock(tunnels_mutex, std::try_to_lock);
-        if (!lock.owns_lock()) {
-            return {};
-        }
+        std::lock_guard<std::mutex> lock(tunnels_mutex);
         snapshot.reserve(tunnels.size());
         for (const auto &pair : tunnels) {
             snapshot.emplace_back(pair.first, pair.second);
