@@ -114,25 +114,52 @@ struct TunnelAuthParams {
     static TunnelAuthParams FromContext(ClientContext& context, const std::string& secret_name);
 };
 
+// The SSH session of one import or export, and what its threads share.
+//
+// libssh2 is not thread-safe: from StartForwarding() on, `mutex` guards every libssh2 call
+// and `unsent`. It is never held while waiting or talking to a client or a service, so that
+// a slow one does not stall the others.
+struct SshSession {
+    LIBSSH2_SESSION *handle{nullptr};
+    socket_t socket{kInvalidSocket};
+    std::mutex mutex;
+    std::string unsent; // packets from libssh2 that the socket had no room for yet
+    std::atomic<bool> running{false};
+};
+
 // The one way to an authenticated SSH session, for imports and exports: connect, handshake,
 // check the host key, log in. Each step is bounded by the timeout. Throws actionably, with
-// `label` in front. `session` and `sock` are the caller's from the first moment and are
-// never closed here: on success and on failure the caller ends them with CloseSshSession().
-// Fills the ssh_* and host_key_* fields of `attrs`.
-void OpenSshSession(const TunnelAuthParams &auth, int32_t timeout_seconds, const std::string &label,
-                    LIBSSH2_SESSION *&session, socket_t &sock, TunnelConnectionAttributes &attrs);
-void CloseSshSession(LIBSSH2_SESSION *&session, socket_t &sock);
+// `label` in front. On success and on failure the caller ends the session with
+// CloseSshSession(). Fills the ssh_* and host_key_* fields of `attrs`.
+void OpenSshSession(const TunnelAuthParams &auth, int32_t timeout_seconds, const std::string &label, SshSession &ssh,
+                    TunnelConnectionAttributes &attrs);
+
+// Make the session non-blocking and ready for threads, and set `running`.
+void StartForwarding(SshSession &ssh);
+
+// Serve one connection until both sides are done, one fails or the tunnel ends: copy
+// between `sock` and `channel` in both directions, then close both.
+void ForwardConnection(SshSession &ssh, LIBSSH2_CHANNEL *channel, socket_t sock);
+
+// Close and free a channel. Waits until the server has closed it too, or the tunnel ends;
+// CloseSshSession() then frees it.
+void CloseChannel(SshSession &ssh, LIBSSH2_CHANNEL *channel);
+
+// Called by the accept loops all the time, with ssh.mutex held. Sends what is left and a
+// keepalive every 30 s: firewalls and sshd's ClientAliveInterval cut an idle session.
+void KeepSessionAlive(SshSession &ssh);
+
+// No thread may use the session any more.
+void CloseSshSession(SshSession &ssh);
 
 // libssh2's own description of the session's last error.
 std::string SshErrorDetail(LIBSSH2_SESSION *session);
 
 /**
  * @brief An SSH local forward (tunnel_import), using libssh2.
- * 
+ *
  * Thread Safety: Start() connects and logs in before any thread exists. From then on
- * every libssh2_* call on session_ is serialized under session_mutex_ with the session
- * in non-blocking mode and all polling/socket I/O kept outside the mutex. attributes_
- * is guarded by attrs_mutex_.
+ * ssh_.mutex guards the session, and attrs_mutex_ guards attributes_.
  */
 class TunnelConnection {
 public:
@@ -152,21 +179,14 @@ public:
     void Start(const TunnelAuthParams& auth, const std::string& remote_host, int32_t remote_port,
                int32_t local_port, bool bind_all, int32_t timeout_seconds);
     void Close();
-    bool IsRunning() const noexcept { return is_running_.load(); }
+    bool IsRunning() const noexcept { return ssh_.running.load(); }
     TunnelConnectionAttributes GetAttributes() const;
 
 private:
     void WorkerFunction();
-    void ForwardData(socket_t client_socket, LIBSSH2_CHANNEL* channel);
 
-    // SSH connection state. session_mutex_ guards every libssh2_* call once the
-    // session enters non-blocking mode in Start(). Never held across polling,
-    // local socket I/O, sleep_for(), or thread::join().
-    LIBSSH2_SESSION* session_{nullptr};
-    std::mutex session_mutex_;
-    socket_t ssh_socket_{kInvalidSocket};
+    SshSession ssh_;
     socket_t listen_socket_{kInvalidSocket};
-    std::atomic<bool> is_running_{false};
     
     // Connection attributes (leaf lock: never acquires another lock while held).
     mutable std::mutex attrs_mutex_;

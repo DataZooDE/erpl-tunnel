@@ -188,7 +188,7 @@ inline bool SendAll(socket_t s, const char *buf, size_t len, const std::atomic<b
         }
         if (n < 0 && SocketWouldBlock(LastSocketError())) {
             // WAIT for writability rather than retrying immediately. The socket may
-            // be non-blocking (the SSH export sets it so), and a peer that sends
+            // be non-blocking (the mesh pump sets it so), and a peer that sends
             // faster than the local service reads would otherwise spin a whole core
             // here until the buffer drains. The bounded timeout keeps `running`
             // responsive so shutdown is not delayed by a stalled reader.
@@ -207,6 +207,16 @@ inline void ShutdownWrite(socket_t s) noexcept {
     shutdown(s, SD_SEND);
 #else
     shutdown(s, SHUT_WR);
+#endif
+}
+
+// End the connection in both directions but keep the descriptor, so that a library that
+// still uses it gets errors instead of another file.
+inline void ShutdownSocket(socket_t s) noexcept {
+#ifdef _WIN32
+    shutdown(s, SD_BOTH);
+#else
+    shutdown(s, SHUT_RDWR);
 #endif
 }
 

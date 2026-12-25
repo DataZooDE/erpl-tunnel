@@ -5,6 +5,7 @@
 #include "duckdb/common/exception.hpp"
 #include "duckdb/main/secret/secret_manager.hpp"
 
+#include <cerrno>
 #include <chrono>
 #include <mutex>
 #include <thread>
@@ -36,8 +37,8 @@ std::string SshErrorDetail(LIBSSH2_SESSION *session) {
     return message != nullptr ? message : "unknown error";
 }
 
-void OpenSshSession(const TunnelAuthParams &auth, int32_t timeout_seconds, const std::string &label,
-                    LIBSSH2_SESSION *&session, socket_t &sock, TunnelConnectionAttributes &attrs) {
+void OpenSshSession(const TunnelAuthParams &auth, int32_t timeout_seconds, const std::string &label, SshSession &ssh,
+                    TunnelConnectionAttributes &attrs) {
     if (auth.ssh_host.empty()) {
         throw InvalidInputException(
             "SSH host is empty. Set it on the secret, e.g. "
@@ -73,19 +74,19 @@ void OpenSshSession(const TunnelAuthParams &auth, int32_t timeout_seconds, const
     const int timeout_ms = TimeoutMs(timeout_seconds);
 
     std::string err;
-    sock = DialTcp(auth.ssh_host, auth.ssh_port, err, timeout_ms);
-    if (!SocketValid(sock)) {
+    ssh.socket = DialTcp(auth.ssh_host, auth.ssh_port, err, timeout_ms);
+    if (!SocketValid(ssh.socket)) {
         throw IOException(label + ": " + err + ". Check the host name and that the SSH server is "
                           "running and reachable.");
     }
-    session = libssh2_session_init();
+    LIBSSH2_SESSION *session = ssh.handle = libssh2_session_init();
     if (session == nullptr) {
         throw IOException(label + ": could not initialise an SSH session.");
     }
     // Blocking with a bound timeout through handshake and login, so a hung server fails
     // inside the pragma.
     libssh2_session_set_timeout(session, timeout_ms);
-    if (libssh2_session_handshake(session, sock) != 0) {
+    if (libssh2_session_handshake(session, ssh.socket) != 0) {
         throw IOException(label + ": SSH handshake with " + where + " failed (" + SshErrorDetail(session) +
                           "). Check that an SSH server listens there.");
     }
@@ -110,16 +111,145 @@ void OpenSshSession(const TunnelAuthParams &auth, int32_t timeout_seconds, const
     }
 }
 
-void CloseSshSession(LIBSSH2_SESSION *&session, socket_t &sock) {
-    if (session != nullptr) {
-        libssh2_session_set_blocking(session, 1);
-        libssh2_session_set_timeout(session, 5000); // bound the disconnect
-        libssh2_session_disconnect(session, "Shutdown");
-        libssh2_session_free(session);
-        session = nullptr;
+// Send what is left. False if the connection is broken.
+static bool FlushUnsent(SshSession &ssh) {
+    if (!ssh.unsent.empty()) {
+        const int n = SocketSend(ssh.socket, ssh.unsent.data(), ssh.unsent.size());
+        if (n < 0) {
+            return SocketWouldBlock(LastSocketError());
+        }
+        ssh.unsent.erase(0, static_cast<size_t>(n));
+    }
+    return true;
+}
+
+// The send function of libssh2 while connections are forwarded. It always takes the whole
+// packet. If it took a part, libssh2 would keep the rest, and send nothing else on the
+// session until the very call that made the packet is repeated. With many threads on one
+// session that ends in a deadlock: the caller waits for something else or is done, or the
+// server has started a key exchange, which even the right call has to finish first.
+static LIBSSH2_SEND_FUNC(SendOrKeep) {
+    auto &ssh = *static_cast<SshSession *>(*abstract);
+    ssh.unsent.append(static_cast<const char *>(buffer), length);
+    return FlushUnsent(ssh) ? static_cast<ssize_t>(length) : -EPIPE;
+}
+
+void StartForwarding(SshSession &ssh) {
+    *libssh2_session_abstract(ssh.handle) = &ssh;
+    libssh2_session_callback_set2(ssh.handle, LIBSSH2_CALLBACK_SEND,
+                                  reinterpret_cast<libssh2_cb_generic *>(SendOrKeep));
+    libssh2_session_set_blocking(ssh.handle, 0);
+    // Without a reply: libssh2 would store each one until the session ends.
+    libssh2_keepalive_config(ssh.handle, 0, 30);
+    ssh.running.store(true);
+}
+
+void KeepSessionAlive(SshSession &ssh) {
+    FlushUnsent(ssh);
+    int seconds_to_next = 0;
+    libssh2_keepalive_send(ssh.handle, &seconds_to_next);
+}
+
+void CloseSshSession(SshSession &ssh) {
+    if (ssh.handle != nullptr) {
+        // Say goodbye if the socket takes it, then cut the line. Sending and receiving fail
+        // from here on, so that freeing the channels does not wait for the server.
+        libssh2_session_set_blocking(ssh.handle, 0);
+        libssh2_session_disconnect(ssh.handle, "Shutdown");
+        ShutdownSocket(ssh.socket);
+        libssh2_session_free(ssh.handle);
+        ssh.handle = nullptr;
+    }
+    CloseSocketHandle(ssh.socket);
+    ssh.socket = kInvalidSocket;
+}
+
+void CloseChannel(SshSession &ssh, LIBSSH2_CHANNEL *channel) {
+    while (ssh.running.load()) {
+        {
+            std::lock_guard<std::mutex> lock(ssh.mutex);
+            FlushUnsent(ssh);
+            if (libssh2_channel_free(channel) != LIBSSH2_ERROR_EAGAIN) {
+                return;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+
+void ForwardConnection(SshSession &ssh, LIBSSH2_CHANNEL *channel, socket_t sock) {
+    SetSocketNonBlocking(sock);
+    char buffer[16384];
+    std::string to_channel, to_socket; // received from one side, not yet taken by the other
+    bool sock_eof = false;             // the socket's peer is done sending
+    bool eof_sent = false;             // ... and the server knows
+    while (ssh.running.load()) {
+        bool idle = true;
+
+        if (to_channel.empty() && !sock_eof) {
+            const int n = SocketRecv(sock, buffer, sizeof(buffer));
+            if (n > 0) {
+                to_channel.assign(buffer, static_cast<size_t>(n));
+            } else if (n == 0) {
+                sock_eof = true;
+            } else if (!SocketWouldBlock(LastSocketError())) {
+                break;
+            }
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(ssh.mutex);
+            FlushUnsent(ssh);
+            // Only when the socket took everything before: that is the flow control.
+            if (!to_channel.empty() && ssh.unsent.empty()) {
+                const ssize_t n = libssh2_channel_write(channel, to_channel.data(), to_channel.size());
+                if (n > 0) {
+                    to_channel.erase(0, static_cast<size_t>(n));
+                    idle = false;
+                } else if (n < 0 && n != LIBSSH2_ERROR_EAGAIN) {
+                    break;
+                }
+            }
+            if (sock_eof && !eof_sent && to_channel.empty()) {
+                eof_sent = libssh2_channel_send_eof(channel) == 0;
+            }
+            if (to_socket.empty()) {
+                const ssize_t n = libssh2_channel_read(channel, buffer, sizeof(buffer));
+                if (n > 0) {
+                    to_socket.assign(buffer, static_cast<size_t>(n));
+                } else if (n == 0) {
+                    // The far side is done sending. All is done if this side is too, or if
+                    // the server closed the channel: then nobody takes more data.
+                    if (eof_sent || libssh2_channel_wait_closed(channel) == 0) {
+                        break;
+                    }
+                    ShutdownWrite(sock);
+                } else if (n != LIBSSH2_ERROR_EAGAIN) {
+                    break;
+                }
+            }
+        }
+
+        if (!to_socket.empty()) {
+            const int n = SocketSend(sock, to_socket.data(), to_socket.size());
+            if (n > 0) {
+                to_socket.erase(0, static_cast<size_t>(n));
+                idle = false;
+            } else if (n < 0 && !SocketWouldBlock(LastSocketError())) {
+                break;
+            }
+        }
+
+        // Any thread can read this channel's data from the SSH socket, so time is all there
+        // is to wait for; except for new data from `sock`.
+        if (idle && to_channel.empty() && !sock_eof) {
+            WaitSocket(sock, POLLIN, 2);
+        } else if (idle) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
     }
     CloseSocketHandle(sock);
-    sock = kInvalidSocket;
+    CloseChannel(ssh, channel);
 }
 
 TunnelConnection::~TunnelConnection() {
@@ -132,12 +262,7 @@ void TunnelConnection::Start(const TunnelAuthParams& auth, const std::string& re
     attributes_.remote_port = remote_port;
     attributes_.bind_addr = bind_all ? "0.0.0.0" : "127.0.0.1";
 
-    OpenSshSession(auth, timeout_seconds, "Tunnel", session_, ssh_socket_, attributes_);
-    // Switch the session to non-blocking mode before launching worker threads so
-    // concurrent direct-tcpip opens and channel reads/writes never block inside
-    // libssh2 while holding session_mutex_. Handshake and auth stay blocking.
-    libssh2_session_set_blocking(session_, 0);
-    libssh2_session_set_timeout(session_, 0);
+    OpenSshSession(auth, timeout_seconds, "Tunnel", ssh_, attributes_);
 
     std::string err;
     int port = local_port;
@@ -147,7 +272,7 @@ void TunnelConnection::Start(const TunnelAuthParams& auth, const std::string& re
     }
     attributes_.local_port = port;
     attributes_.status = "Listening on port " + std::to_string(port);
-    is_running_.store(true);
+    StartForwarding(ssh_);
     worker_thread_ = std::thread([this]() { WorkerFunction(); });
 
     // Probe the listener, so that success means a client can connect (FR-6).
@@ -160,31 +285,16 @@ void TunnelConnection::Start(const TunnelAuthParams& auth, const std::string& re
 }
 
 void TunnelConnection::Close() {
-    is_running_.store(false);
-
-    // Deterministic teardown: the accept loop and every per-connection worker observe
-    // is_running_ == false and return. We JOIN them (erpl detached on a timeout,
-    // leaking threads and fds) — after Close() returns, no tunnel thread is still
-    // executing (FR-5/§8.3).
-    //
-    // The joins MUST happen before the session is freed. ForwardData calls
-    // libssh2_channel_read/write and libssh2_channel_free on channels that hold a
-    // pointer back to the session, so freeing it first left every in-flight worker
-    // dereferencing freed memory — a use-after-free on any close that had live
-    // connections. Shutting the socket down here is what unblocks them promptly.
-    if (SocketValid(ssh_socket_)) {
-        ShutdownWrite(ssh_socket_);
-    }
+    // Every thread sees this and returns. They are joined before the session is freed,
+    // because the channels they use point to it.
+    ssh_.running.store(false);
     if (worker_thread_.joinable()) {
         worker_thread_.join();
     }
     workers_.JoinAll();
-
-    // Only now that no thread can touch them are the sockets and the session safe to
-    // tear down.
     CloseSocketHandle(listen_socket_);
     listen_socket_ = kInvalidSocket;
-    CloseSshSession(session_, ssh_socket_);
+    CloseSshSession(ssh_);
 
     std::lock_guard<std::mutex> lock(attrs_mutex_);
     attributes_.status = kStatusClosed;
@@ -223,214 +333,47 @@ void TunnelConnection::WorkerFunction() {
     const std::string &remote_host = attributes_.remote_host;
     const int32_t remote_port = attributes_.remote_port;
 
-    while (is_running_.load()) {
-        if (!WaitSocket(listen_socket_, POLLIN, 100)) {
-            continue;
-        }
-        const socket_t client_sock = accept(listen_socket_, nullptr, nullptr);
-        if (!SocketValid(client_sock)) {
-            // The client is already gone, or the process is out of descriptors. Neither
-            // ends the tunnel; the pause keeps the second from spinning.
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
-            continue;
-        }
-
-        // Open SSH direct-tcpip channel under session_mutex_. Because session_ is
-        // non-blocking, direct_tcpip_ex returns nullptr with EAGAIN until the
-        // server replies with CHANNEL_OPEN_CONFIRMATION; release the mutex
-        // between retries so existing streams continue forwarding without stalling.
-        LIBSSH2_CHANNEL* channel = nullptr;
-        const auto open_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-        while (is_running_.load() && std::chrono::steady_clock::now() < open_deadline) {
-            int last_err = 0;
-            {
-                std::lock_guard<std::mutex> lock(session_mutex_);
-                channel = libssh2_channel_direct_tcpip_ex(session_,
-                                                          remote_host.c_str(),
-                                                          remote_port,
-                                                          "127.0.0.1", remote_port);
-                if (!channel) {
-                    last_err = libssh2_session_last_errno(session_);
-                }
-            }
-            if (channel) {
-                break;
-            }
-            if (last_err != LIBSSH2_ERROR_EAGAIN) {
-                break;
-            }
+    socket_t client = kInvalidSocket; // accepted, and waiting for its SSH channel
+    while (ssh_.running.load()) {
+        if (SocketValid(client)) {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        } else if (WaitSocket(listen_socket_, POLLIN, 100)) {
+            client = accept(listen_socket_, nullptr, nullptr);
+            if (!SocketValid(client)) {
+                // The client is already gone, or the process is out of descriptors. Neither
+                // ends the tunnel; the pause keeps the second from spinning.
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
         }
 
-        if (!channel) {
-            {
-                std::lock_guard<std::mutex> lock(attrs_mutex_);
-                attributes_.error_message = "Failed to create SSH channel for port forwarding";
+        LIBSSH2_CHANNEL *channel = nullptr;
+        int err = LIBSSH2_ERROR_EAGAIN; // = no answer from the server yet
+        std::string detail;
+        {
+            std::lock_guard<std::mutex> lock(ssh_.mutex);
+            if (SocketValid(client)) {
+                channel = libssh2_channel_direct_tcpip_ex(ssh_.handle, remote_host.c_str(), remote_port, "127.0.0.1",
+                                                          remote_port);
+                err = libssh2_session_last_errno(ssh_.handle);
+                detail = err == LIBSSH2_ERROR_TIMEOUT ? "no answer" : SshErrorDetail(ssh_.handle);
             }
-            CloseSocketHandle(client_sock);
+            KeepSessionAlive(ssh_);
+        }
+        if (channel == nullptr && err == LIBSSH2_ERROR_EAGAIN) {
             continue;
         }
-
-        if (!workers_.Start([this, client_sock, channel]() { ForwardData(client_sock, channel); })) {
-            CloseSocketHandle(client_sock);
-            std::lock_guard<std::mutex> lock(session_mutex_);
-            libssh2_channel_free(channel);
+        if (channel == nullptr) {
+            CloseSocketHandle(client);
+        } else if (!workers_.Start([this, client, channel]() { ForwardConnection(ssh_, channel, client); })) {
+            CloseSocketHandle(client);
+            CloseChannel(ssh_, channel);
         }
+        client = kInvalidSocket;
+        std::lock_guard<std::mutex> lock(attrs_mutex_);
+        attributes_.error_message =
+            channel != nullptr ? "" : remote_host + ":" + std::to_string(remote_port) + ": " + detail;
     }
-}
-
-void TunnelConnection::ForwardData(socket_t client_socket, LIBSSH2_CHANNEL* channel) {
-    static constexpr size_t kBufferSize = 16384;
-    char buffer[kBufferSize];
-    bool client_eof = false;
-    bool prev_active = false;
-
-    // Retry non-blocking libssh2 channel control calls (send_eof, close, free)
-    // on LIBSSH2_ERROR_EAGAIN while releasing session_mutex_ between attempts.
-    // Bounded to 5s while running, capped to 1s once shutdown starts so Close()
-    // never stalls on a dropped peer.
-    auto retry_channel_op = [&](auto op, bool stop_on_shutdown) -> int {
-        auto deadline = std::chrono::steady_clock::now() +
-                        (is_running_.load() ? std::chrono::seconds(5) : std::chrono::seconds(1));
-        bool teardown_capped = !is_running_.load();
-        while (true) {
-            const auto now = std::chrono::steady_clock::now();
-            if (!is_running_.load()) {
-                if (stop_on_shutdown) {
-                    return LIBSSH2_ERROR_SOCKET_DISCONNECT;
-                }
-                if (!teardown_capped) {
-                    const auto cap = now + std::chrono::seconds(1);
-                    if (cap < deadline) {
-                        deadline = cap;
-                    }
-                    teardown_capped = true;
-                }
-            }
-            if (now >= deadline) {
-                return LIBSSH2_ERROR_EAGAIN;
-            }
-            int rc = 0;
-            int last_err = 0;
-            {
-                std::lock_guard<std::mutex> lock(session_mutex_);
-                rc = op();
-                if (rc < 0) {
-                    last_err = libssh2_session_last_errno(session_);
-                }
-            }
-            if (rc == 0 || (rc != LIBSSH2_ERROR_EAGAIN && last_err != LIBSSH2_ERROR_EAGAIN)) {
-                return rc;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-    };
-
-    auto close_and_free_channel = [&]() {
-        retry_channel_op([&]() { return libssh2_channel_close(channel); }, false);
-        retry_channel_op([&]() { return libssh2_channel_free(channel); }, false);
-    };
-
-    SetSocketNonBlocking(client_socket);
-
-    bool done = false;
-    while (is_running_.load() && !done) {
-        bool idle = true;
-
-        // client -> channel. Polling and recv() stay strictly OUTSIDE session_mutex_.
-        // Poll immediately when the previous iteration transferred data, or wait
-        // 2ms when idle to avoid spinning without stalling keep-alive streams.
-        if (!client_eof) {
-            if (WaitSocket(client_socket, POLLIN, prev_active ? 0 : 2)) {
-                const int bytes = SocketRecv(client_socket, buffer, sizeof(buffer));
-                if (bytes == 0) {
-                    // Propagate client half-close to SSH so responses are not truncated.
-                    client_eof = true;
-                    idle = false;
-                    retry_channel_op([&]() { return libssh2_channel_send_eof(channel); }, true);
-                } else if (bytes < 0) {
-                    if (!SocketWouldBlock(LastSocketError())) {
-                        break;
-                    }
-                } else {
-                    idle = false;
-                    size_t written = 0;
-                    bool write_failed = false;
-                    while (written < static_cast<size_t>(bytes) && is_running_.load()) {
-                        ssize_t rc = 0;
-                        int last_err = 0;
-                        {
-                            std::lock_guard<std::mutex> lock(session_mutex_);
-                            rc = libssh2_channel_write(channel, buffer + written,
-                                                       static_cast<size_t>(bytes) - written);
-                            if (rc < 0) {
-                                last_err = libssh2_session_last_errno(session_);
-                            }
-                        }
-                        if (rc < 0) {
-                            if (rc == LIBSSH2_ERROR_EAGAIN || last_err == LIBSSH2_ERROR_EAGAIN) {
-                                std::this_thread::sleep_for(std::chrono::milliseconds(2));
-                                continue;
-                            }
-                            write_failed = true;
-                            break;
-                        }
-                        written += static_cast<size_t>(rc);
-                    }
-                    if (write_failed) {
-                        break;
-                    }
-                }
-            }
-        }
-
-        // channel -> client. Drain all immediately available bytes while releasing
-        // session_mutex_ around SendAll() so multi-chunk responses stream at full speed.
-        while (is_running_.load()) {
-            ssize_t bytes_from_channel = 0;
-            int read_err = 0;
-            bool channel_eof = false;
-            {
-                std::lock_guard<std::mutex> lock(session_mutex_);
-                bytes_from_channel = libssh2_channel_read(channel, buffer, sizeof(buffer));
-                if (bytes_from_channel < 0) {
-                    read_err = libssh2_session_last_errno(session_);
-                } else if (bytes_from_channel == 0) {
-                    channel_eof = (libssh2_channel_eof(channel) != 0);
-                }
-            }
-
-            if (bytes_from_channel > 0) {
-                idle = false;
-                if (!SendAll(client_socket, buffer, static_cast<size_t>(bytes_from_channel), is_running_)) {
-                    done = true;
-                    break;
-                }
-                continue;
-            }
-            if (channel_eof) {
-                ShutdownWrite(client_socket);
-                done = true;
-                break;
-            }
-            if (bytes_from_channel < 0 &&
-                bytes_from_channel != LIBSSH2_ERROR_EAGAIN &&
-                read_err != LIBSSH2_ERROR_EAGAIN) {
-                done = true;
-                break;
-            }
-            break;
-        }
-
-        prev_active = !idle;
-        // When client_eof is set we skipped the poll, so yield briefly when idle.
-        if (idle && client_eof) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-    }
-
-    CloseSocketHandle(client_socket);
-    close_and_free_channel();
+    CloseSocketHandle(client);
 }
 
 } // namespace duckdb

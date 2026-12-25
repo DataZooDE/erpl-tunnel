@@ -60,8 +60,8 @@ e2e integration_tests host_key_e2e: export ERPL_SSH_PASSWORD ?= testpass
 
 # Real end-to-end payload test: forward a local port through the docker sshd
 # bastion to the private HTTP service and fetch a real response with curl. Then the
-# opposite: SSH servers that never answer. Requires `make test_up` first. Uses the
-# debug build by default.
+# opposite: SSH servers that never answer, and a slow link. Requires
+# `make test_up` first. Uses the debug build by default.
 .PHONY: e2e
 e2e: debug
 	DUCKDB_BIN=$(PROJ_DIR)build/debug/duckdb \
@@ -69,6 +69,9 @@ e2e: debug
 	  $(EXT_DEBUG)
 	DUCKDB_BIN=$(PROJ_DIR)build/debug/duckdb \
 	  test/integration/e2e_ssh_unresponsive.sh \
+	  $(EXT_DEBUG)
+	DUCKDB_BIN=$(PROJ_DIR)build/debug/duckdb \
+	  test/integration/e2e_ssh_bad_link.sh \
 	  $(EXT_DEBUG)
 
 # The mirror of `e2e`: publish a local HTTP server onto the bastion with

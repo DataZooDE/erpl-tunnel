@@ -18,11 +18,7 @@
 //
 //  3. A keepalive is mandatory. An export is idle by definition until a peer
 //     connects, so without one nobody notices a dead session until the moment it
-//     is needed — and the sshd used in testing sets ClientAliveInterval 60.
-//
-// Locking: session_mu_ guards EVERY libssh2 call. It is never held across polling
-// or across socket I/O to the local service, or a slow backend would stall the
-// accept loop and every other connection sharing the session.
+//     is needed.
 
 #include "tunnel_connection.hpp"
 #include "tunnel_handle.hpp"
@@ -49,26 +45,22 @@ public:
 
     void Close() override;
     TunnelConnectionAttributes GetAttributes() const override;
-    bool IsActive() const override { return running_.load(); }
+    bool IsActive() const override { return ssh_.running.load(); }
 
 private:
     void AcceptLoop();
-    void Pump(LIBSSH2_CHANNEL *channel);
-    socket_t DialLocalService();
+    void Serve(LIBSSH2_CHANNEL *channel);
     void RecordError(const std::string &message);
 
     TunnelAuthParams auth_;
 
-    LIBSSH2_SESSION *session_{nullptr};
-    LIBSSH2_LISTENER *listener_{nullptr};
-    socket_t ssh_socket_{kInvalidSocket};
-    std::mutex session_mu_; // guards every libssh2 call
+    SshSession ssh_;
+    LIBSSH2_LISTENER *listener_{nullptr}; // freed with the session
 
     mutable std::mutex mu_; // guards attrs_
     // remote_host is the address and remote_port the port on the server to listen on.
     // After Start() remote_port is the one it bound (0 asked it to choose).
     TunnelConnectionAttributes attrs_;
-    std::atomic<bool> running_{false};
     std::thread accept_thread_;
     ConnectionWorkers workers_;
 };
