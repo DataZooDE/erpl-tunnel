@@ -19,6 +19,32 @@ from source if you need them (musl is SSH-only).
 
 ## Unreleased
 
+### Changed
+
+- **[ssh]** `tunnel_export` without `remote_host` now listens on the server's **loopback** only. It used to ask for
+  all interfaces, which an sshd with `GatewayPorts clientspecified` grants. To keep that, pass
+  `remote_host = '0.0.0.0'`. With sshd's default `GatewayPorts no`, and with `yes`, nothing changes.
+- **[ssh]** The secret's `auth_method` is used as written. `auth_method 'key'` without `private_key_path`, or an
+  unknown method, is an error before anything connects; `tunnel_export` used to send the password instead. An
+  `ssh_port` that is not a number is an error too, not port 22.
+- **[ssh]** `timeout` now bounds the SSH connect, handshake and login of `tunnel_import`, which could block for ever.
+- **[docs]** The NetBird examples no longer set `groups` and `ephemeral`: the setup key decides both. The secret
+  still accepts the fields.
+
+### Fixed
+
+- **[ssh/mesh]** Sockets are waited for with `poll()`, not `select()`: a process with more than 1024 open files had
+  its stack overwritten by an import. A client that hangs up no longer raises `SIGPIPE` (Linux).
+- **[ssh]** A failed handshake closes its socket once, not twice; the second close could hit a file opened by another
+  thread. A client that cannot be accepted (out of descriptors) no longer ends the tunnel.
+- **[ssh/mesh]** A client that half-closes its connection to an SSH export or a mesh import gets the whole reply.
+- **[mesh]** Finished connections of an import are cleaned up while the tunnel runs, and `tunnel_close` no longer
+  waits for ever for a client that stopped reading.
+- **[ssh]** On Windows another local process can no longer take over the port of an import (`SO_EXCLUSIVEADDRUSE`).
+- Loading the extension into a second database of the same process no longer closes the tunnels of the first.
+- A server whose host-key fingerprint cannot be computed is refused, also when none is pinned; errors no longer
+  repeat the redacted `private_key_path`.
+
 ## v2026.12.20
 
 ### Changed

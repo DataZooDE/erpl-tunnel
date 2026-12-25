@@ -46,8 +46,18 @@ PRAGMA tunnel_close(1);   -- stops accepting immediately
 ## Secrets are redacted; nothing sensitive is logged
 
 `password`, `passphrase`, `private_key_path`, `auth_key`, and `setup_key` are
-redacted in `duckdb_secrets()`. No credential, host, or SQL text is ever written to
-a log or emitted in telemetry ([TELEMETRY.md](../../TELEMETRY.md)).
+redacted in `duckdb_secrets()`. No credential or SQL text is ever written to a log.
+The one log entry is the warning about an unverified SSH host key (below), which
+names the server's host, port and fingerprint. Telemetry carries none of these
+([TELEMETRY.md](../../TELEMETRY.md)).
+
+## `enable_external_access = false` does not switch tunnels off
+
+The `tunnel_*` functions open network connections and listeners of their own, and
+keep working when DuckDB's `enable_external_access` is `false`. Whoever can run SQL
+in the process can use them. Do not load `quack_tunnel` where untrusted SQL runs, or
+refuse every `tunnel_*` call before the SQL reaches DuckDB. Tunnels belong to the
+process: every database and connection in it sees and can close them.
 
 ## Mesh state files
 
