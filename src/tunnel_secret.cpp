@@ -32,39 +32,12 @@ SecretMatch LookupTunnelSecret(ClientContext &context, const std::string &secret
 
 unique_ptr<BaseSecret> CreateTunnelSecretFunction(ClientContext &context, CreateSecretInput &input) {
     // Create a new tunnel secret carrying the type the user wrote (tunnel|ssh_tunnel).
+    // DuckDB has already rejected parameters that SetTunnelSecretParameters does not list.
     vector<string> prefix_paths;
     auto result = make_uniq<KeyValueSecret>(prefix_paths, input.type, TUNNEL_SECRET_PROVIDER, input.name);
     
-    // Recognised keys across all backends. Unknown keys are rejected. The 'backend'
-    // discriminator selects ssh (default) | tailscale | netbird (ADR-005). The
-    // ssh_tunnel secret type is retained as a backward-compatible alias.
-    static const std::vector<std::string> kKnownKeys = {
-        // discriminator
-        "backend",
-        // ssh (host/user/port are friendly aliases for ssh_host/ssh_user/ssh_port)
-        "ssh_host", "ssh_port", "ssh_user", "host", "user", "port",
-        "password", "private_key_path", "passphrase", "auth_method", "host_key_fingerprint",
-        // mesh (tailscale / netbird)
-        "auth_key", "setup_key", "hostname", "tags", "groups", "control_url",
-        "management_url", "state_dir", "ephemeral"};
-
     for (const auto &named_param : input.options) {
         auto lower_name = StringUtil::Lower(named_param.first);
-        bool known = false;
-        for (const auto &k : kKnownKeys) {
-            if (lower_name == k) {
-                known = true;
-                break;
-            }
-        }
-        if (!known) {
-            throw InvalidInputException(
-                "Unknown tunnel secret parameter '" + lower_name + "'. Valid parameters:\n"
-                "  SSH:      host/user/port (or ssh_host/ssh_user/ssh_port), password, "
-                "private_key_path, passphrase, host_key_fingerprint\n"
-                "  Mesh:     backend ('tailscale'|'netbird'), auth_key, setup_key, hostname, "
-                "tags, groups, control_url, management_url, ephemeral, state_dir");
-        }
         // Normalise the friendly SSH aliases so downstream code reads one canonical key.
         if (lower_name == "host") {
             lower_name = "ssh_host";

@@ -64,9 +64,6 @@ public:
     // CheckShimDirectoryIsSafe), on Windows the <hash> directory created in it is.
     static const MeshApi &Activate(MeshKind kind, const std::string &shim_directory);
 
-    // The mesh kind currently latched in this process (None if none yet).
-    static MeshKind ActiveKind();
-
     // True if this build bundled the shim for `kind` (per MESH_BACKEND).
     static bool IsCompiledIn(MeshKind kind);
 
@@ -74,8 +71,6 @@ private:
     static std::mutex mutex_;
     static MeshKind active_kind_;
     static MeshApi api_;
-    static void *handle_;
-    static std::string extracted_path_;
 };
 
 } // namespace duckdb
