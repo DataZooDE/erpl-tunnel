@@ -13,9 +13,10 @@ SshExporter::SshExporter(TunnelAuthParams auth, std::string local_host, int loca
     attrs_.direction = "export";
     attrs_.local_host = std::move(local_host);
     attrs_.local_port = local_port;
-    // Without remote_host: the server's loopback only, like `ssh -R`. It has to be said,
-    // because libssh2 turns "no host" into a request for all interfaces (0.0.0.0).
-    attrs_.remote_host = remote_bind_host.empty() ? "localhost" : std::move(remote_bind_host);
+    // Without remote_host: the server's loopback only. It has to be said, because libssh2
+    // turns "no host" into a request for all interfaces (0.0.0.0). And as an address: for
+    // "localhost" sshd is content with ::1 when another service has the port on 127.0.0.1.
+    attrs_.remote_host = remote_bind_host.empty() ? "127.0.0.1" : std::move(remote_bind_host);
     attrs_.remote_port = remote_port;
     attrs_.bind_addr = ""; // an export has no local listener
     attrs_.status = "Configuring";

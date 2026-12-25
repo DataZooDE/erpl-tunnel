@@ -104,6 +104,7 @@ CREATE SECRET bastion (TYPE ssh_tunnel, ssh_host '$SSH_HOST', ssh_port '$SSH_POR
 PRAGMA tunnel_export(secret='bastion', local_port='$LOCAL_PORT', remote_port='$REMOTE_PORT', timeout='30');
 PRAGMA tunnel_export(secret='bastion', local_port='$LATE_PORT', remote_port='$WILDCARD_PORT',
     remote_host='0.0.0.0', timeout='30');
+PRAGMA tunnel_export(secret='bastion', local_port='$LOCAL_PORT', remote_port='$WILDCARD_PORT', timeout='30');
 SELECT 'EXPORT_READY' AS marker;
 SQL
 
@@ -135,6 +136,14 @@ if [[ "$(listen_addr "$WILDCARD_PORT")" == "00000000" ]]; then
   echo "PASS: remote_host='0.0.0.0' listens on all interfaces"
 else
   echo "FAIL: remote_host='0.0.0.0' listens on '$(listen_addr "$WILDCARD_PORT")'"; fail=1
+fi
+
+# The third export wants a port that is taken on 127.0.0.1. It must not settle for ::1, or
+# clients of 127.0.0.1 reach the other service.
+if grep -q "refused to bind remote port $WILDCARD_PORT" "$OUT"; then
+  echo "PASS: an export to a port that is taken on 127.0.0.1 fails"
+else
+  echo "FAIL: an export to a port that is taken on 127.0.0.1 opened"; cat "$OUT"; fail=1
 fi
 
 root_resp="$(docker exec "$SSH_CONTAINER" sh -c "$FETCH http://127.0.0.1:$REMOTE_PORT/" 2>/dev/null || true)"

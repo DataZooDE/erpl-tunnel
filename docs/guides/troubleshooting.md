@@ -107,7 +107,7 @@ free port above 1024, or pass `remote_port = 0` and read the port the server pic
 out of the returned row.
 
 **The export works but only from the SSH server itself** — that is the default: without
-`remote_host` the server is asked for its loopback, and sshd's default `GatewayPorts no`
+`remote_host` the server is asked for its `127.0.0.1`, and sshd's default `GatewayPorts no`
 allows nothing else. Set `GatewayPorts clientspecified` on the server and pass
 `remote_host = '0.0.0.0'` (or set `GatewayPorts yes`) to let other machines reach it. This applies to SSH only; a mesh export is reachable from every
 peer that policy allows.

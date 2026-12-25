@@ -21,9 +21,10 @@ from source if you need them (musl is SSH-only).
 
 ### Changed
 
-- **[ssh]** `tunnel_export` without `remote_host` now listens on the server's **loopback** only. It used to ask for
+- **[ssh]** `tunnel_export` without `remote_host` now listens on the server's **`127.0.0.1`** only. It used to ask for
   all interfaces, which an sshd with `GatewayPorts clientspecified` grants. To keep that, pass
-  `remote_host = '0.0.0.0'`. With sshd's default `GatewayPorts no`, and with `yes`, nothing changes.
+  `remote_host = '0.0.0.0'`. With sshd's default `GatewayPorts no`, the port was open on `::1` too, and an export
+  succeeded there when another service had the port on `127.0.0.1`; now it fails.
 - **[ssh]** The secret's `auth_method` is used as written. `auth_method 'key'` without `private_key_path`, or an
   unknown method, is an error before anything connects; `tunnel_export` used to send the password instead. An
   `ssh_port` that is not a number is an error too, not port 22.
