@@ -101,10 +101,10 @@ string TunnelExport(ClientContext &context, const FunctionParameters &parameters
         auto backend = MeshBackendFromSecret(context, secret_name);
         const int64_t tunnel_id = g_tunnel_manager->CreateMeshExport(
             std::move(backend), remote_port, local_host, local_port);
-        return StringUtil::Format(
-            "SELECT %lld as tunnel_id, %d as remote_port, "
-            "'Exporting %s:%d on the mesh' as message",
-            tunnel_id, remote_port, local_host.c_str(), local_port);
+        const std::string message =
+            "Exporting " + local_host + ":" + std::to_string(local_port) + " on the mesh";
+        return StringUtil::Format("SELECT %lld as tunnel_id, %d as remote_port, %s as message", tunnel_id,
+                                  remote_port, KeywordHelper::WriteQuoted(message, '\''));
     }
 #endif
 
