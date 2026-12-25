@@ -153,8 +153,6 @@ extern "C" const uint64_t nb_shim_blob_len;
 std::mutex MeshLoader::mutex_;
 MeshKind MeshLoader::active_kind_ = MeshKind::None;
 MeshApi MeshLoader::api_ = {};
-void *MeshLoader::handle_ = nullptr;
-std::string MeshLoader::extracted_path_;
 
 const char *MeshKindName(MeshKind kind) {
     switch (kind) {
@@ -184,11 +182,6 @@ bool MeshLoader::IsCompiledIn(MeshKind kind) {
     default:
         return false;
     }
-}
-
-MeshKind MeshLoader::ActiveKind() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return active_kind_;
 }
 
 static void GetBlob(MeshKind kind, const unsigned char *&data, uint64_t &len) {
@@ -544,13 +537,7 @@ const MeshApi &MeshLoader::Activate(MeshKind kind, const std::string &shim_direc
                                 std::to_string(reported) + ").");
     }
 
-    handle_ = h;
     api_ = api;
-#if defined(_WIN32)
-    extracted_path_ = ToUtf8(placed.path);
-#else
-    extracted_path_ = placed.path;
-#endif
     active_kind_ = kind;
     // Unix unlinks the extracted file now that it is mapped; Windows keeps the
     // cache entry (a loaded DLL cannot be deleted, and it is reused next time).

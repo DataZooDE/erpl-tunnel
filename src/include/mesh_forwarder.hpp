@@ -9,7 +9,6 @@
 // are OS fds, but the accept/forward shape is the same.
 
 #include "mesh_backend.hpp"
-#include "socket_compat.hpp"
 #include "tunnel_handle.hpp"
 #include "tunnel_connection.hpp" // TunnelConnectionAttributes
 
@@ -18,7 +17,6 @@
 #include <mutex>
 #include <string>
 #include <thread>
-#include <vector>
 
 namespace duckdb {
 
@@ -39,7 +37,6 @@ public:
 
     TunnelConnectionAttributes GetAttributes() const override;
     bool IsActive() const override { return running_.load(); }
-    bool IsHealthy() const override;
 
 private:
     void AcceptLoop();
@@ -50,8 +47,8 @@ private:
     socket_t listen_sock_ = kInvalidSocket;
     std::atomic<bool> running_{false};
     std::thread accept_thread_;
-    std::vector<std::thread> workers_;
-    mutable std::mutex mu_;
+    ConnectionWorkers workers_;
+    mutable std::mutex mu_; // guards attrs_ once the accept loop runs
 };
 
 } // namespace duckdb

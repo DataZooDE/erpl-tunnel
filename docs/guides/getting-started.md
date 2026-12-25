@@ -105,14 +105,15 @@ SELECT * FROM remote.main.my_table;
 address, and the mesh already encrypts the hop.
 
 Over SSH, `tunnel_export` is a remote-forward (`ssh -R`): the SSH server binds the
-port, and `remote_host` chooses the bind address there.
+port on its loopback; `remote_host` chooses another bind address there.
 
 ## Good defaults, and how to change them
 
 - The listener binds **loopback** (`127.0.0.1`). Pass `bind_all = true` to
   `tunnel_import` to listen on all interfaces.
-- `tunnel_import` waits up to `timeout` seconds (default 60) for the listener to
-  be ready, then returns an actionable error.
+- `timeout` (seconds, default 60) bounds each step of `tunnel_import`: connecting to
+  the SSH server, handshake, login and waiting for the listener. Then you get an
+  actionable error.
 - Secrets **redact** every sensitive field in `duckdb_secrets()`.
 
 ## When something goes wrong

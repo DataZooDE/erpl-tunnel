@@ -36,8 +36,8 @@ std::string HostKeyTypeLabel(LIBSSH2_SESSION *session);
 // Check the presented host key against `expected` (canonical form, or empty for
 // "not pinned"). Returns the actual fingerprint. Throws IOException naming both
 // fingerprints when `expected` is set and does not match, or when the server's
-// fingerprint cannot be computed at all while one is expected. The caller must
-// tear the session down on throw; it must not authenticate.
+// fingerprint cannot be computed at all. The caller must tear the session down on
+// throw; it must not authenticate.
 std::string VerifyHostKey(LIBSSH2_SESSION *session, const std::string &expected, const std::string &host,
                           int port, const std::string &context_label);
 

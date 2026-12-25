@@ -118,6 +118,7 @@ class TestHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
 def main():
     """Start the HTTP server."""
     try:
+        socketserver.TCPServer.allow_reuse_address = True  # a second run within a minute
         with socketserver.TCPServer(("", PORT), TestHTTPRequestHandler) as httpd:
             print(f"[HTTP Server] Starting server on port {PORT}")
             print(f"[HTTP Server] Available endpoints:")

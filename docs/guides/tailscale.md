@@ -175,7 +175,7 @@ Instead, run DuckDB there once and put it on the tailnet.
 the DuckDB protocol, and `quack_tunnel` to get onto the tailnet:
 
 ```sql
-INSTALL 'erpl' FROM 'http://get.erpl.io'; LOAD 'erpl';
+INSTALL 'erpl' FROM 'https://get.erpl.io'; LOAD 'erpl';
 INSTALL quack; LOAD quack;
 LOAD quack_tunnel;
 

@@ -3,12 +3,12 @@
 All notable changes to `quack_tunnel` *(formerly `erpl_tunnel`)* are documented here. Versions follow
 `vYYYY.MM.DD` (the date the binary set was cut). Same-day re-cuts append `.N`.
 
-Binaries are self-distributed via [get.erpl.io](http://get.erpl.io) for
+Binaries are self-distributed via [get.erpl.io](https://get.erpl.io) for
 `{linux_amd64, linux_arm64, osx_amd64, osx_arm64, windows_amd64} × {DuckDB v1.5.6}`
 and `{linux_amd64, linux_arm64, osx_arm64, windows_amd64} × {DuckDB v2.0.1}`. Install with:
 
 ```sql
-INSTALL quack_tunnel FROM 'http://get.erpl.io';
+INSTALL quack_tunnel FROM 'https://get.erpl.io';
 LOAD quack_tunnel;
 ```
 
@@ -19,6 +19,42 @@ from source if you need them (musl is SSH-only).
 
 ## Unreleased
 
+### Changed
+
+- **[ssh]** `tunnel_export` without `remote_host` now listens on the server's **`127.0.0.1`** only. It used to ask for
+  all interfaces, which an sshd with `GatewayPorts clientspecified` grants. To keep that, pass
+  `remote_host = '0.0.0.0'`. With sshd's default `GatewayPorts no`, the port was open on `::1` too, and an export
+  succeeded there when another service had the port on `127.0.0.1`; now it fails.
+- **[ssh]** The secret's `auth_method` is used as written. `auth_method 'key'` without `private_key_path`, or an
+  unknown method, is an error before anything connects; `tunnel_export` used to send the password instead. An
+  `ssh_port` that is not a number is an error too, not port 22.
+- **[ssh]** `timeout` now bounds the SSH connect, handshake and login of `tunnel_import`, which could block for ever.
+- **[docs]** The NetBird examples no longer set `groups` and `ephemeral`: the setup key decides both. The secret
+  still accepts the fields.
+
+### Fixed
+
+- **[ssh/mesh]** Sockets are waited for with `poll()`, not `select()`: a process with more than 1024 open files had
+  its stack overwritten by an import. A client that hangs up no longer raises `SIGPIPE` (Linux).
+- **[ssh]** A failed handshake closes its socket once, not twice; the second close could hit a file opened by another
+  thread. A client that cannot be accepted (out of descriptors) no longer ends the tunnel.
+- **[ssh/mesh]** A client that half-closes its connection to an SSH export or a mesh import gets the whole reply.
+- **[mesh]** Finished connections of an import are cleaned up while the tunnel runs, and `tunnel_close` no longer
+  waits for ever for a client that stopped reading.
+- **[ssh]** Imports and exports no longer hang when the link to the server is full: a packet that was sent in part
+  blocked the whole tunnel, for good if the server started a key exchange at that moment. Clients of an export that
+  hang up in the middle of a download no longer leave a connection to the service behind.
+- **[ssh]** A lost SSH connection ends the tunnel: `tunnels()` shows `healthy = false` and the reason. It stayed
+  `true`, with one core at 100%. An idle import now sends keepalives, so firewalls and sshd do not cut it.
+- **[ssh/mesh]** `tunnels().status` says why the last connection through an import or an SSH export failed.
+- **[ssh/mesh]** `tunnels()` is never empty by accident while another thread opens or closes a tunnel, and does not
+  wait for a mesh peer that does not answer.
+- **[ssh/mesh]** Bursts of more than 16 new connections are no longer refused.
+- **[ssh]** On Windows another local process can no longer take over the port of an import (`SO_EXCLUSIVEADDRUSE`).
+- Loading the extension into a second database of the same process no longer closes the tunnels of the first.
+- A server whose host-key fingerprint cannot be computed is refused, also when none is pinned; errors no longer
+  repeat the redacted `private_key_path`.
+
 ## v2026.12.20
 
 ### Changed
@@ -28,7 +64,7 @@ from source if you need them (musl is SSH-only).
   (`tag:erpl-tunnel` → **`tag:quack-tunnel`**), shim-cache directory (`DataZoo/erpl-tunnel/shims` →
   `DataZoo/quack-tunnel/shims`), and setting `erpl_tunnel_shim_directory` → **`quack_tunnel_shim_directory`**
   have all been renamed. All SQL functions, pragmas, secret types (`TYPE tunnel`, `TYPE ssh_tunnel`), and
-  `erpl_telemetry_enabled` are unchanged. On `http://get.erpl.io`, `erpl_tunnel` serves a redirect stub pointing
+  `erpl_telemetry_enabled` are unchanged. On `https://get.erpl.io`, `erpl_tunnel` serves a redirect stub pointing
   to `quack_tunnel`.
 
 ### Fixed
@@ -145,7 +181,7 @@ from source if you need them (musl is SSH-only).
 - **[build]** The v1.5 binaries are now built against **DuckDB v1.5.6** (they were built
   against v1.5.5). The v1.4.5 LTS binaries are unchanged. There are no functional changes
   in this release: it moves the published v1.5 set to the current DuckDB so that
-  `INSTALL erpl_tunnel FROM 'http://get.erpl.io'` finds a build on v1.5.6. If you run
+  `INSTALL erpl_tunnel FROM 'https://get.erpl.io'` finds a build on v1.5.6. If you run
   DuckDB v1.5.5, stay on v2026.09.26.
 
 ## v2026.09.26

@@ -27,6 +27,9 @@ SSH_USER="${ERPL_SSH_USER:-root}"
 SSH_PASSWORD="${ERPL_SSH_PASSWORD:-testpass}"
 LOCAL_PORT="${LOCAL_PORT:-9081}"
 REMOTE_PORT="${REMOTE_PORT:-18081}"
+# A second export, of a service that replies only once its client is done sending.
+LATE_PORT=$((LOCAL_PORT + 1))
+WILDCARD_PORT=$((REMOTE_PORT + 1))
 # The compose service name of the sshd container we exec curl inside.
 SSH_CONTAINER="${SSH_CONTAINER:-}"
 
@@ -58,10 +61,11 @@ fi
 
 PIPE="$(mktemp -u)"; mkfifo "$PIPE"
 OUT="$(mktemp)"
-DUCK_PID=""; HTTP_PID=""
+DUCK_PID=""; HTTP_PID=""; LATE_PID=""
 cleanup() {
   [[ -n "$DUCK_PID" ]] && kill -9 "$DUCK_PID" 2>/dev/null || true
   [[ -n "$HTTP_PID" ]] && kill -9 "$HTTP_PID" 2>/dev/null || true
+  [[ -n "$LATE_PID" ]] && kill -9 "$LATE_PID" 2>/dev/null || true
   exec 9>&- 2>/dev/null || true
   rm -f "$PIPE" "$OUT"
 }
@@ -70,6 +74,18 @@ trap cleanup EXIT
 # The local service to publish — the same server the import test consumes.
 python3 "$REPO_ROOT/test/integration/http_server.py" "$LOCAL_PORT" >/dev/null 2>&1 &
 HTTP_PID=$!
+python3 - "$LATE_PORT" <<'PY' &
+import socket, sys, time
+server = socket.create_server(("127.0.0.1", int(sys.argv[1])))
+while True:
+    conn, _ = server.accept()
+    request = b"".join(iter(lambda: conn.recv(4096), b""))
+    time.sleep(0.3)
+    if request:  # not the probe of tunnel_export
+        conn.sendall(b"reply to " + request)
+    conn.close()
+PY
+LATE_PID=$!
 for _ in $(seq 1 20); do
   curl -s --max-time 1 "http://127.0.0.1:$LOCAL_PORT/" >/dev/null 2>&1 && break
   sleep 0.5
@@ -86,6 +102,9 @@ LOAD '$EXT';
 CREATE SECRET bastion (TYPE ssh_tunnel, ssh_host '$SSH_HOST', ssh_port '$SSH_PORT',
     ssh_user '$SSH_USER', password '$SSH_PASSWORD', auth_method 'password');
 PRAGMA tunnel_export(secret='bastion', local_port='$LOCAL_PORT', remote_port='$REMOTE_PORT', timeout='30');
+PRAGMA tunnel_export(secret='bastion', local_port='$LATE_PORT', remote_port='$WILDCARD_PORT',
+    remote_host='0.0.0.0', timeout='30');
+PRAGMA tunnel_export(secret='bastion', local_port='$LOCAL_PORT', remote_port='$WILDCARD_PORT', timeout='30');
 SELECT 'EXPORT_READY' AS marker;
 SQL
 
@@ -101,6 +120,32 @@ done
 grep -q EXPORT_READY "$OUT" || { echo "FAIL: export did not become ready"; cat "$OUT"; exit 1; }
 
 fail=0
+
+# Without remote_host the export must listen on the server's loopback only, also when
+# sshd lets the client choose (GatewayPorts clientspecified); with it, where it says.
+listen_addr() { # the IPv4 address(es) sshd listens on for port $1, as /proc/net/tcp writes them
+  docker exec "$SSH_CONTAINER" cat /proc/net/tcp |
+    awk -v port="$(printf ':%04X' "$1")" '$4 == "0A" && substr($2, 9) == port { print substr($2, 1, 8) }'
+}
+if [[ "$(listen_addr "$REMOTE_PORT")" == "0100007F" ]]; then
+  echo "PASS: without remote_host the export listens on the server's 127.0.0.1 only"
+else
+  echo "FAIL: export without remote_host listens on '$(listen_addr "$REMOTE_PORT")', not on 127.0.0.1"; fail=1
+fi
+if [[ "$(listen_addr "$WILDCARD_PORT")" == "00000000" ]]; then
+  echo "PASS: remote_host='0.0.0.0' listens on all interfaces"
+else
+  echo "FAIL: remote_host='0.0.0.0' listens on '$(listen_addr "$WILDCARD_PORT")'"; fail=1
+fi
+
+# The third export wants a port that is taken on 127.0.0.1. It must not settle for ::1, or
+# clients of 127.0.0.1 reach the other service.
+if grep -q "refused to bind remote port $WILDCARD_PORT" "$OUT"; then
+  echo "PASS: an export to a port that is taken on 127.0.0.1 fails"
+else
+  echo "FAIL: an export to a port that is taken on 127.0.0.1 opened"; cat "$OUT"; fail=1
+fi
+
 root_resp="$(docker exec "$SSH_CONTAINER" sh -c "$FETCH http://127.0.0.1:$REMOTE_PORT/" 2>/dev/null || true)"
 if [[ "$root_resp" == "Hello from service" ]]; then
   echo "PASS: bastion fetched the exported service: '$root_resp'"
@@ -122,6 +167,19 @@ if [[ "$second" == "Hello from service" ]]; then
   echo "PASS: second connection also served (accept loop is not one-shot)"
 else
   echo "FAIL: second connection failed: '$second'"; fail=1
+fi
+
+# A client that shuts down its sending side after the request still gets the reply.
+half="$(docker exec "$SSH_CONTAINER" python3 -c "
+import socket
+s = socket.create_connection(('127.0.0.1', $WILDCARD_PORT), 5)
+s.sendall(b'request')
+s.shutdown(socket.SHUT_WR)
+print(b''.join(iter(lambda: s.recv(4096), b'')).decode())" 2>/dev/null || true)"
+if [[ "$half" == "reply to request" ]]; then
+  echo "PASS: a client that is done sending gets the reply"
+else
+  echo "FAIL: a client that is done sending got: '$half'"; fail=1
 fi
 
 # The export must survive teardown cleanly — tunnels() should still list it, and

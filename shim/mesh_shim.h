@@ -49,11 +49,12 @@ int mesh_kind(void);
 mesh_node mesh_new(void);
 
 /* Set a string option before mesh_up. Recognised keys (unknown keys are ignored):
- *   auth_key, setup_key, hostname, tags, groups, control_url, mgmt_url, state_dir
+ *   auth_key, setup_key, hostname, tags, control_url, mgmt_url, state_dir
  */
 int mesh_set_str(mesh_node node, const char *key, const char *val);
 
-/* Set a boolean option before mesh_up. Recognised keys: ephemeral. */
+/* Set a boolean option before mesh_up. Recognised keys: ephemeral
+ * (Tailscale only). */
 int mesh_set_bool(mesh_node node, const char *key, int val);
 
 /* Enroll + connect. Blocks until the node is usable (or errors/timeouts).

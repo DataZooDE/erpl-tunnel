@@ -1,7 +1,7 @@
 #pragma once
 
-// Cross-platform socket primitives shared by the SSH (tunnel_connection) and mesh
-// (mesh_forwarder) data planes.
+// Cross-platform socket primitives shared by the SSH (tunnel_connection, ssh_exporter)
+// and mesh (mesh_forwarder) data planes.
 //
 // Winsock diverges from BSD sockets in six ways that matter here, and every one of
 // them is a silent bug rather than a compile error if you get it wrong:
@@ -30,7 +30,7 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
-#include <sys/select.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <cerrno>
@@ -38,7 +38,13 @@
 
 #include <atomic>
 #include <cstddef>
+#include <functional>
+#include <memory>
 #include <mutex>
+#include <string>
+#include <system_error>
+#include <thread>
+#include <vector>
 
 namespace duckdb {
 
@@ -136,14 +142,63 @@ inline int SocketRecv(socket_t s, char *buf, size_t len) {
 }
 
 inline int SocketSend(socket_t s, const char *buf, size_t len) {
-    return static_cast<int>(send(s, buf, static_cast<int>(len), 0));
+#ifdef MSG_NOSIGNAL
+    // A peer that hung up is an error of this connection. Without the flag it is a
+    // SIGPIPE, which ends every process that does not ignore the signal.
+    const int flags = MSG_NOSIGNAL;
+#else
+    const int flags = 0;
+#endif
+    return static_cast<int>(send(s, buf, static_cast<int>(len), flags));
+}
+
+// poll(), not select(): FD_SET with a descriptor >= FD_SETSIZE (1024) writes outside
+// the fd_set, and a busy DuckDB process has such descriptors.
+inline int PollSockets(pollfd *fds, unsigned count, int timeout_ms) {
+#ifdef _WIN32
+    return WSAPoll(fds, count, timeout_ms);
+#else
+    return poll(fds, count, timeout_ms);
+#endif
+}
+
+// Wait until `s` is ready for `events` (POLLIN / POLLOUT) or has failed; the next call
+// on the socket reports the failure. False on timeout.
+inline bool WaitSocket(socket_t s, short events, int timeout_ms) {
+    pollfd fd{};
+    fd.fd = s;
+    fd.events = events;
+    return PollSockets(&fd, 1, timeout_ms) > 0;
 }
 
 // Write the whole buffer, tolerating short sends. A single send() may transfer
 // fewer bytes than asked; treating that as fatal silently drops the remainder and
 // corrupts the stream, which is exactly the bug this replaced in the mesh pump.
 // Returns false if the socket failed or `running` went false mid-write.
-inline bool SendAll(socket_t s, const char *buf, size_t len, const std::atomic<bool> &running);
+inline bool SendAll(socket_t s, const char *buf, size_t len, const std::atomic<bool> &running) {
+    size_t sent = 0;
+    while (sent < len) {
+        if (!running.load()) {
+            return false;
+        }
+        const int n = SocketSend(s, buf + sent, len - sent);
+        if (n > 0) {
+            sent += static_cast<size_t>(n);
+            continue;
+        }
+        if (n < 0 && SocketWouldBlock(LastSocketError())) {
+            // WAIT for writability rather than retrying immediately. The socket may
+            // be non-blocking (the mesh pump sets it so), and a peer that sends
+            // faster than the local service reads would otherwise spin a whole core
+            // here until the buffer drains. The bounded timeout keeps `running`
+            // responsive so shutdown is not delayed by a stalled reader.
+            WaitSocket(s, POLLOUT, 50);
+            continue;
+        }
+        return false;
+    }
+    return true;
+}
 
 // Half-close the write side so the peer observes EOF. This is what carries the
 // mesh bridge's CloseWrite through to the local client.
@@ -155,33 +210,28 @@ inline void ShutdownWrite(socket_t s) noexcept {
 #endif
 }
 
-// select()'s first argument is ignored on Winsock but must be max(fd)+1 on POSIX.
-//
-// NOTE: on POSIX, FD_SET with a descriptor >= FD_SETSIZE (1024) is undefined
-// behaviour, and a busy DuckDB process can exceed that. On Windows FD_SETSIZE (64)
-// bounds the COUNT of sockets in a set, not their values, and we only ever place
-// one or two. Migrating these loops to poll()/WSAPoll() would remove the POSIX UB
-// entirely and is worth doing separately from the Windows port.
-// Guard for the UB documented above: on POSIX, FD_SET with a descriptor >=
-// FD_SETSIZE writes outside the fd_set. Callers that cannot use poll() yet should
-// refuse the socket loudly instead of corrupting the stack.
-inline bool SocketFitsInFdSet(socket_t s) {
+// End the connection in both directions but keep the descriptor, so that a library that
+// still uses it gets errors instead of another file.
+inline void ShutdownSocket(socket_t s) noexcept {
 #ifdef _WIN32
-    (void)s; // Winsock bounds the COUNT, not the value, and we add one or two.
-    return true;
+    shutdown(s, SD_BOTH);
 #else
-    return s >= 0 && s < FD_SETSIZE;
+    shutdown(s, SHUT_RDWR);
 #endif
 }
 
-inline int SelectNfds(socket_t a, socket_t b) {
-#ifdef _WIN32
-    (void)a;
-    (void)b;
-    return 0;
-#else
-    return (a > b ? a : b) + 1;
+// True when the peer closed the connection or it failed. recv() would tell only after all
+// data before it has been read.
+inline bool SocketClosed(socket_t s) {
+    pollfd fd{};
+    fd.fd = s;
+    fd.events = POLLIN;
+    short closed = POLLHUP | POLLERR | POLLNVAL;
+#ifdef POLLRDHUP // Linux: the peer's side only, and on request
+    fd.events |= POLLRDHUP;
+    closed |= POLLRDHUP;
 #endif
+    return PollSockets(&fd, 1, 0) > 0 && (fd.revents & closed) != 0;
 }
 
 // Winsock requires an explicit per-process startup. Deliberately process-wide and
@@ -198,33 +248,140 @@ inline void EnsureSocketSubsystem() {
 #endif
 }
 
-inline bool SendAll(socket_t s, const char *buf, size_t len, const std::atomic<bool> &running) {
-    size_t sent = 0;
-    while (sent < len) {
-        if (!running.load()) {
+// Connect a TCP socket to host:port, resolving names and IPv6 via getaddrinfo.
+// Returns kInvalidSocket and sets `err` on failure.
+//
+// The connect is NON-BLOCKING with an explicit deadline. A blocking connect()
+// ignores our timeout entirely — the kernel's own retry schedule can hold a
+// blackholed address for minutes — which would mean `tunnel_export(timeout => 5)`
+// hanging far longer than asked, and a worker dialling a vanished local service
+// stalling Close() while it waits.
+inline socket_t DialTcp(const std::string &host, int port, std::string &err, int timeout_ms) {
+    EnsureSocketSubsystem();
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo *res = nullptr;
+    const std::string port_str = std::to_string(port);
+    const int gai = getaddrinfo(host.c_str(), port_str.c_str(), &hints, &res);
+    if (gai != 0 || res == nullptr) {
+        err = "could not resolve '" + host + "': " + gai_strerror(gai);
+        return kInvalidSocket;
+    }
+    socket_t sock = kInvalidSocket;
+    bool timed_out = false;
+    for (addrinfo *ai = res; ai != nullptr && !SocketValid(sock); ai = ai->ai_next) {
+        socket_t s = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (!SocketValid(s)) {
+            continue;
+        }
+        SetSocketNonBlocking(s);
+        bool connected = connect(s, ai->ai_addr, static_cast<int>(ai->ai_addrlen)) == 0;
+        if (!connected && SocketConnectInProgress(LastSocketError())) {
+            if (WaitSocket(s, POLLOUT, timeout_ms)) {
+                // Writable is not the same as connected: the error must be read back
+                // with SO_ERROR or a refused connection looks like success.
+                int soerr = 0;
+                socklen_t len = sizeof(soerr);
+                connected = getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char *>(&soerr), &len) == 0 &&
+                            soerr == 0;
+            } else {
+                timed_out = true;
+            }
+        }
+        if (connected) {
+            SetSocketBlocking(s);
+            sock = s;
+        } else {
+            CloseSocketHandle(s);
+        }
+    }
+    freeaddrinfo(res);
+    if (!SocketValid(sock)) {
+        err = (timed_out ? "timed out connecting to " : "could not connect to ") + host + ":" + port_str;
+    }
+    return sock;
+}
+
+// Listen on bind_addr:port. Port 0 asks the OS for a free one; `port` receives the port
+// that was bound. The listener is non-blocking, so an accept loop that waits with
+// WaitSocket() never hangs in accept(). Returns kInvalidSocket and sets `err` on failure.
+inline socket_t ListenTcp(const std::string &bind_addr, int &port, std::string &err) {
+    EnsureSocketSubsystem();
+    socket_t s = socket(AF_INET, SOCK_STREAM, 0);
+    if (!SocketValid(s)) {
+        err = "could not create a listening socket";
+        return kInvalidSocket;
+    }
+#ifdef _WIN32
+    // SO_REUSEADDR on Windows lets another local process hijack the port, which
+    // would defeat the loopback-bind posture (FR-2/ADR-006). SO_EXCLUSIVEADDRUSE is
+    // the Windows way to say "quick rebind, but exclusively mine".
+    SetSocketOptInt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1);
+#else
+    SetSocketOptInt(s, SOL_SOCKET, SO_REUSEADDR, 1);
+#endif
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(static_cast<uint16_t>(port));
+    addr.sin_addr.s_addr = inet_addr(bind_addr.c_str());
+    socklen_t len = sizeof(addr);
+    if (bind(s, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0) {
+        err = "local port " + std::to_string(port) +
+              " is already in use, or this user may not bind it. Choose a free local_port.";
+    } else if (getsockname(s, reinterpret_cast<sockaddr *>(&addr), &len) != 0 || listen(s, SOMAXCONN) != 0) {
+        err = "could not listen on local port " + std::to_string(port) + ".";
+    } else {
+        SetSocketNonBlocking(s);
+        port = ntohs(addr.sin_port);
+        return s;
+    }
+    CloseSocketHandle(s);
+    return kInvalidSocket;
+}
+
+// The threads that serve a tunnel's connections, one each. Only the accept loop calls
+// Start(), and Close() calls JoinAll() after it joined that loop, so there is no lock.
+class ConnectionWorkers {
+public:
+    // Runs `serve` on a new thread, after joining those that have finished: a
+    // long-lived tunnel would otherwise keep every thread it ever started. False if
+    // the system cannot start one; the caller then drops the connection.
+    bool Start(std::function<void()> serve) {
+        for (auto it = workers_.begin(); it != workers_.end();) {
+            if (it->done->load()) {
+                it->thread.join();
+                it = workers_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        auto done = std::make_shared<std::atomic<bool>>(false);
+        try {
+            workers_.push_back(Worker{std::thread([serve, done]() {
+                                          serve();
+                                          done->store(true);
+                                      }),
+                                      done});
+        } catch (const std::system_error &) {
             return false;
         }
-        const int n = SocketSend(s, buf + sent, len - sent);
-        if (n > 0) {
-            sent += static_cast<size_t>(n);
-            continue;
-        }
-        if (n < 0 && SocketWouldBlock(LastSocketError())) {
-            // WAIT for writability rather than retrying immediately. The socket may
-            // be non-blocking (the SSH export sets it so), and a peer that sends
-            // faster than the local service reads would otherwise spin a whole core
-            // here until the buffer drains. The bounded timeout keeps `running`
-            // responsive so shutdown is not delayed by a stalled reader.
-            fd_set wfds;
-            FD_ZERO(&wfds);
-            FD_SET(s, &wfds);
-            timeval tv{0, 50000}; // 50ms
-            select(SelectNfds(s, s), nullptr, &wfds, nullptr, &tv);
-            continue;
-        }
-        return false;
+        return true;
     }
-    return true;
-}
+
+    void JoinAll() {
+        for (auto &worker : workers_) {
+            worker.thread.join();
+        }
+        workers_.clear();
+    }
+
+private:
+    struct Worker {
+        std::thread thread;
+        std::shared_ptr<std::atomic<bool>> done;
+    };
+    std::vector<Worker> workers_;
+};
 
 } // namespace duckdb

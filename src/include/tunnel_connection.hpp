@@ -3,26 +3,13 @@
 #include "duckdb.hpp"
 #include "libssh2.h"
 
-#ifdef WIN32
-    #include <winsock2.h>
-    #include <ws2tcpip.h>
-    #include <windows.h>
-    #pragma comment(lib, "ws2_32.lib")
-#else
-    #include <sys/socket.h>
-    #include <netinet/in.h>
-    #include <arpa/inet.h>
-    #include <unistd.h>
-    #include <fcntl.h>
-#endif
+#include "socket_compat.hpp"
 
 #include <atomic>
-#include <future>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
-#include <vector>
 
 namespace duckdb {
 
@@ -32,17 +19,19 @@ static constexpr int32_t kDefaultTimeoutSeconds = 60;
 static constexpr int32_t kMaxPortNumber = 65535;
 static constexpr int32_t kMinPortNumber = 1;
 
+// The user's timeout in milliseconds. Zero, negative and absurd values (which would
+// overflow into a negative, i.e. infinite, timeout) mean the default.
+inline int TimeoutMs(int32_t seconds) {
+    return 1000 * (seconds > 0 && seconds <= 86400 ? seconds : kDefaultTimeoutSeconds);
+}
+
 // Authentication method constants
 static constexpr const char* kAuthMethodPassword = "password";
 static constexpr const char* kAuthMethodKey = "key";
 static constexpr const char* kAuthMethodAgent = "agent";
 
 // Status constants
-static constexpr const char* kStatusConnected = "Connected to SSH server";
-static constexpr const char* kStatusAuthenticated = "Authenticated";
-static constexpr const char* kStatusListening = "Listening";
 static constexpr const char* kStatusClosed = "Closed";
-static constexpr const char* kStatusError = "Error";
 
 /**
  * @brief Attributes describing a tunnel connection.
@@ -71,6 +60,8 @@ struct TunnelConnectionAttributes {
     // where the local side is just bind_addr:local_port.
     std::string local_host{"127.0.0.1"};
     std::string status;
+    // Why the last connection through the tunnel failed; empty if it did not. Part of
+    // the status column of tunnels().
     std::string error_message;
     // SSH only: the SHA256 fingerprint of the host key the server presented, its
     // type as `ssh-keygen -lf` labels it, and whether it was checked against a
@@ -106,118 +97,6 @@ struct TunnelConnectionAttributes {
 };
 
 /**
- * @brief Manages SSH tunnel connections using libssh2.
- * 
- * This class provides a thread-safe wrapper around libssh2 for creating
- * and managing SSH tunnel connections. It handles authentication,
- * connection establishment, data forwarding, and cleanup.
- * 
- * Thread Safety: Once StartWorker() returns, every libssh2_* call on session_
- * is serialized under session_mutex_ with the session in non-blocking mode and
- * all select()/socket I/O kept outside the mutex. attributes_ is guarded by
- * attrs_mutex_. Always held via std::shared_ptr<TunnelConnection>.
- */
-class TunnelConnection {
-public:
-    TunnelConnection();
-    
-    // Non-copyable and non-movable (owns mutexes and worker threads).
-    TunnelConnection(const TunnelConnection&) = delete;
-    TunnelConnection& operator=(const TunnelConnection&) = delete;
-    TunnelConnection(TunnelConnection&&) = delete;
-    TunnelConnection& operator=(TunnelConnection&&) = delete;
-    
-    ~TunnelConnection();
-
-    // Connection management
-    void Connect(const std::string& ssh_host, int32_t ssh_port, const std::string& ssh_user,
-                 const std::string& remote_host, int32_t remote_port, int32_t local_port);
-    void Close();
-    bool IsConnected() const noexcept;
-    bool IsHealthy() const noexcept;
-    
-    // Status and attributes
-    TunnelConnectionAttributes GetAttributes() const noexcept;
-    std::string GetStatus() const noexcept;
-    std::string GetErrorMessage() const noexcept;
-
-    // Authentication methods
-    bool AuthenticateWithPassword(const std::string& password);
-    bool AuthenticateWithKey(const std::string& private_key_path, const std::string& passphrase = "");
-    bool AuthenticateWithAgent();
-    
-    // Bind the local listener to all interfaces (0.0.0.0) instead of the default
-    // loopback (127.0.0.1). Opt-in only (FR-2/ADR-006). Call before StartWorker.
-    void SetBindAll(bool bind_all) noexcept {
-        std::lock_guard<std::mutex> lock(attrs_mutex_);
-        attributes_.bind_addr = bind_all ? "0.0.0.0" : "127.0.0.1";
-    }
-
-    // The server's expected SHA256 host-key fingerprint (canonical form). When set,
-    // Connect() refuses any other key before authentication; when empty it records
-    // the presented key unverified. Call before Connect (issue #16).
-    void SetExpectedHostKeyFingerprint(const std::string &fingerprint) {
-        expected_host_key_fingerprint_ = fingerprint;
-    }
-
-    // Thread management
-    void StartWorker();
-    void StopWorker();
-    bool IsRunning() const noexcept { return is_running_.load(); }
-    
-    // Tunnel testing
-    bool TestTunnelConnection(int32_t timeout_seconds = kDefaultTimeoutSeconds);
-
-private:
-    // Worker thread function. Signals bind_promise once listen() succeeds (with
-    // local_port populated from getsockname()) or fails with an error message.
-    void WorkerFunction(std::promise<std::string> bind_promise);
-    
-    // Internal methods
-    void ForwardData(int32_t client_socket, LIBSSH2_CHANNEL* channel);
-    void ReapFinishedWorkers();
-    
-    // Socket helpers
-    int32_t CreateSocket();
-    void CloseSocket(int32_t socket) noexcept;
-    
-    // Validation helpers
-    void ValidateConnectionParameters(const std::string& ssh_host, int32_t ssh_port,
-                                    const std::string& ssh_user, const std::string& remote_host,
-                                    int32_t remote_port, int32_t local_port) const;
-    
-    // SSH connection state. session_mutex_ guards every libssh2_* call once the
-    // session enters non-blocking mode in StartWorker(). Never held across select(),
-    // local socket I/O, sleep_for(), or thread::join().
-    LIBSSH2_SESSION* session_{nullptr};
-    mutable std::mutex session_mutex_;
-    int32_t ssh_socket_{-1};
-    std::atomic<bool> is_connected_{false};
-    std::atomic<bool> is_running_{false};
-    std::atomic<bool> listener_ready_{false};
-    std::atomic<bool> has_error_{false};
-    
-    // Connection attributes (leaf lock: never acquires another lock while held).
-    mutable std::mutex attrs_mutex_;
-    TunnelConnectionAttributes attributes_;
-    std::string expected_host_key_fingerprint_;
-    
-    // Worker thread for data forwarding
-    std::thread worker_thread_;
-
-    // Per-connection forwarding workers. erpl detached these (fire-and-forget),
-    // leaking threads that outlived Close(). We track and join them for
-    // deterministic teardown (FR-5/§8.3), and reap finished workers
-    // opportunistically in WorkerFunction().
-    struct ForwardWorker {
-        std::thread thread;
-        std::shared_ptr<std::atomic<bool>> done;
-    };
-    std::vector<ForwardWorker> forward_threads_;
-    std::mutex forward_threads_mutex_;
-};
-
-/**
  * @brief Authentication parameters for tunnel connections.
  * 
  * This struct contains all the authentication information needed
@@ -234,9 +113,94 @@ struct TunnelAuthParams {
     // Canonical "SHA256:<base64>" or empty when the secret does not pin one.
     std::string host_key_fingerprint;
 
-    static TunnelAuthParams FromContext(ClientContext& context, const std::string& secret_name = "*");
-    std::string ToString() const;
-    std::shared_ptr<TunnelConnection> Connect(const std::string& remote_host, int32_t remote_port, int32_t local_port);
+    static TunnelAuthParams FromContext(ClientContext& context, const std::string& secret_name);
+};
+
+// The SSH session of one import or export, and what its threads share.
+//
+// libssh2 is not thread-safe: from StartForwarding() on, `mutex` guards every libssh2 call
+// and `unsent`. It is never held while waiting or talking to a client or a service, so that
+// a slow one does not stall the others.
+struct SshSession {
+    LIBSSH2_SESSION *handle{nullptr};
+    socket_t socket{kInvalidSocket};
+    std::mutex mutex;
+    std::string unsent; // packets from libssh2 that the socket had no room for yet
+    std::atomic<bool> running{false};
+};
+
+// The one way to an authenticated SSH session, for imports and exports: connect, handshake,
+// check the host key, log in. Each step is bounded by the timeout. Throws actionably, with
+// `label` in front. On success and on failure the caller ends the session with
+// CloseSshSession(). Fills the ssh_* and host_key_* fields of `attrs`.
+void OpenSshSession(const TunnelAuthParams &auth, int32_t timeout_seconds, const std::string &label, SshSession &ssh,
+                    TunnelConnectionAttributes &attrs);
+
+// Make the session non-blocking and ready for threads, and set `running`.
+void StartForwarding(SshSession &ssh);
+
+// Serve one connection until both sides are done, one fails or the tunnel ends: copy
+// between `sock` and `channel` in both directions, then close both.
+void ForwardConnection(SshSession &ssh, LIBSSH2_CHANNEL *channel, socket_t sock);
+
+// Close and free a channel. Waits until the server has closed it too, or the tunnel ends;
+// CloseSshSession() then frees it.
+void CloseChannel(SshSession &ssh, LIBSSH2_CHANNEL *channel);
+
+// Called by the accept loops all the time, with ssh.mutex held. Sends what is left and a
+// keepalive every 30 s: firewalls and sshd's ClientAliveInterval cut an idle session.
+// False when the connection to the server is gone.
+bool KeepSessionAlive(SshSession &ssh);
+
+// The accept loop's last act then: tunnels() shows healthy = false and why.
+void EndLostSession(SshSession &ssh, std::mutex &attrs_mutex, TunnelConnectionAttributes &attrs);
+
+// No thread may use the session any more.
+void CloseSshSession(SshSession &ssh);
+
+// libssh2's own description of the session's last error.
+std::string SshErrorDetail(LIBSSH2_SESSION *session);
+
+/**
+ * @brief An SSH local forward (tunnel_import), using libssh2.
+ *
+ * Thread Safety: Start() connects and logs in before any thread exists. From then on
+ * ssh_.mutex guards the session, and attrs_mutex_ guards attributes_.
+ */
+class TunnelConnection {
+public:
+    TunnelConnection() = default;
+    
+    // Non-copyable and non-movable (owns mutexes and worker threads).
+    TunnelConnection(const TunnelConnection&) = delete;
+    TunnelConnection& operator=(const TunnelConnection&) = delete;
+    TunnelConnection(TunnelConnection&&) = delete;
+    TunnelConnection& operator=(TunnelConnection&&) = delete;
+    
+    ~TunnelConnection();
+
+    // Connect to the SSH server, bind the local listener (local_port 0 = the OS picks a
+    // port; loopback unless bind_all, FR-2/ADR-006) and start forwarding. Throws
+    // actionably on failure. Returns once the listener accepts connections.
+    void Start(const TunnelAuthParams& auth, const std::string& remote_host, int32_t remote_port,
+               int32_t local_port, bool bind_all, int32_t timeout_seconds);
+    void Close();
+    bool IsRunning() const noexcept { return ssh_.running.load(); }
+    TunnelConnectionAttributes GetAttributes() const;
+
+private:
+    void WorkerFunction();
+
+    SshSession ssh_;
+    socket_t listen_socket_{kInvalidSocket};
+    
+    // Connection attributes (leaf lock: never acquires another lock while held).
+    mutable std::mutex attrs_mutex_;
+    TunnelConnectionAttributes attributes_;
+    
+    // Accept loop, and one forwarding worker per connection. Close() joins them all.
+    std::thread worker_thread_;
+    ConnectionWorkers workers_;
 };
 
 } // namespace duckdb 

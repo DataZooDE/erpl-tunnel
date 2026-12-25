@@ -37,6 +37,8 @@ public:
 
         // Set the values for the current row
         const auto &tunnel_info = tunnels[current_row];
+        const auto &error = tunnel_info.second.error_message;
+        const auto status = tunnel_info.second.status + (error.empty() ? "" : "; the last connection failed: " + error);
         output.SetValue(0, 0, Value::BIGINT(tunnel_info.first));                    // tunnel_id
         output.SetValue(1, 0, Value(tunnel_info.second.backend));                   // backend
         output.SetValue(2, 0, Value(tunnel_info.second.direction));                 // direction
@@ -48,7 +50,7 @@ public:
         output.SetValue(8, 0, Value::INTEGER(tunnel_info.second.local_port));       // local_port
         output.SetValue(9, 0, Value(tunnel_info.second.bind_addr));                 // bind_addr
         output.SetValue(10, 0, Value(tunnel_info.second.local_host));               // local_host
-        output.SetValue(11, 0, Value(tunnel_info.second.status));                   // status
+        output.SetValue(11, 0, Value(status));                                      // status
         output.SetValue(12, 0, Value::BOOLEAN(tunnel_info.second.healthy));         // healthy
 
         current_row++;

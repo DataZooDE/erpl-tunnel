@@ -27,8 +27,9 @@ service allows.
 - **Export the narrowest thing that works.** `tunnel_export(local_port = 9494)`
   publishes exactly that port, not the machine. It is not a VPN route into your
   host, and it is never exposed to the public internet — on a mesh it is reachable
-  only by peers your control plane admits, and over SSH only per the server's
-  `GatewayPorts` policy.
+  only by peers your control plane admits, and over SSH only from the server itself,
+  unless you name another address in `remote_host` or the server has
+  `GatewayPorts yes`.
 - **Authenticate the service itself.** The tunnel proves *network reachability*,
   not identity. When exporting quack, `quack_serve` mints a token — treat it as a
   credential: pass it out of band, and pass `token => '…'` explicitly rather than
@@ -45,8 +46,18 @@ PRAGMA tunnel_close(1);   -- stops accepting immediately
 ## Secrets are redacted; nothing sensitive is logged
 
 `password`, `passphrase`, `private_key_path`, `auth_key`, and `setup_key` are
-redacted in `duckdb_secrets()`. No credential, host, or SQL text is ever written to
-a log or emitted in telemetry ([TELEMETRY.md](../../TELEMETRY.md)).
+redacted in `duckdb_secrets()`. No credential or SQL text is ever written to a log.
+The one log entry is the warning about an unverified SSH host key (below), which
+names the server's host, port and fingerprint. Telemetry carries none of these
+([TELEMETRY.md](../../TELEMETRY.md)).
+
+## `enable_external_access = false` does not switch tunnels off
+
+The `tunnel_*` functions open network connections and listeners of their own, and
+keep working when DuckDB's `enable_external_access` is `false`. Whoever can run SQL
+in the process can use them. Do not load `quack_tunnel` where untrusted SQL runs, or
+refuse every `tunnel_*` call before the SQL reaches DuckDB. Tunnels belong to the
+process: every database and connection in it sees and can close them.
 
 ## Mesh state files
 

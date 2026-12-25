@@ -139,7 +139,7 @@ loader resolves one set regardless of which mesh is active.
 int        mesh_kind(void);
 mesh_node  mesh_new(void);
 int mesh_set_str(mesh_node, const char* key, const char* val); /* auth_key,
-      setup_key, hostname, tags, groups, control_url, mgmt_url, state_dir */
+      setup_key, hostname, tags, control_url, mgmt_url, state_dir */
 int mesh_set_bool(mesh_node, const char* key, int val);        /* ephemeral */
 int mesh_up(mesh_node);                       /* enroll+connect, blocks til usable */
 int mesh_dial(mesh_node, const char* host, int port, int* fd_out);
@@ -270,8 +270,8 @@ CREATE SECRET s_ts  (TYPE tunnel, backend 'tailscale',
     auth_key 'tskey-…', hostname 'duckdb-eu-1', tags 'tag:duckdb',
     ephemeral true, control_url '' /*empty=Tailscale cloud*/, state_dir '…');
 CREATE SECRET s_nb  (TYPE tunnel, backend 'netbird',
-    setup_key '…', hostname 'duckdb-eu-1', groups 'duckdb',
-    ephemeral true, management_url '' /*empty=NetBird cloud*/, state_dir '…');
+    setup_key '…', hostname 'duckdb-eu-1',
+    management_url '' /*empty=NetBird cloud*/, state_dir '…');
 
 -- Lifecycle (names kept erpl-compatible)
 PRAGMA tunnel_create(secret = 's_ts',

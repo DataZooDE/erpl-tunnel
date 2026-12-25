@@ -34,11 +34,13 @@ Who it is for: data engineers querying private SAP, Postgres, HTTP, or DuckLake 
 ```sql
 -- Start DuckDB with unsigned extensions enabled when loading from get.erpl.io or a local build:
 --   duckdb -unsigned
-INSTALL quack_tunnel FROM 'http://get.erpl.io';
+INSTALL quack_tunnel FROM 'https://get.erpl.io';
 LOAD quack_tunnel;
 ```
 
-> **Publication status.** [get.erpl.io](http://get.erpl.io) serves binaries for `{linux_amd64, linux_arm64, osx_arm64, windows_amd64} × {DuckDB v1.5.6, v2.0.1}` (plus `osx_amd64` on `v1.5.6`), all bundling SSH + Tailscale + NetBird. musl and wasm are **not published**; build from source for those (musl is SSH-only). The DuckDB Community Extensions submission is in progress. See [CHANGELOG.md](CHANGELOG.md) for releases.
+`https://` matters here: the binaries are unsigned, so TLS is what protects the download. DuckDB fetches its `httpfs` extension for it by itself; where that is disabled, run `INSTALL httpfs; LOAD httpfs;` first.
+
+> **Publication status.** [get.erpl.io](https://get.erpl.io) serves binaries for `{linux_amd64, linux_arm64, osx_arm64, windows_amd64} × {DuckDB v1.5.6, v2.0.1}` (plus `osx_amd64` on `v1.5.6`), all bundling SSH + Tailscale + NetBird. musl and wasm are **not published**; build from source for those (musl is SSH-only). The DuckDB Community Extensions submission is in progress. See [CHANGELOG.md](CHANGELOG.md) for releases.
 
 <details>
 <summary>Migrating from <code>erpl_tunnel</code>?</summary>
@@ -46,7 +48,7 @@ LOAD quack_tunnel;
 All SQL functions, pragmas, secret types (`TYPE tunnel`, `TYPE ssh_tunnel`), and telemetry settings (`erpl_telemetry_enabled`) are unchanged. Only the extension name, repository (`DataZooDE/quack-tunnel`), shim-directory setting (`quack_tunnel_shim_directory`), and default Tailscale tag (`tag:quack-tunnel`) changed.
 
 - **Community channel:** `erpl_tunnel` is aliased to `quack_tunnel` (`INSTALL erpl_tunnel FROM community; LOAD erpl_tunnel;` transparently loads `quack_tunnel`).
-- **`http://get.erpl.io` channel:** `erpl_tunnel` serves a redirect stub pointing to `quack_tunnel`.
+- **`https://get.erpl.io` channel:** `erpl_tunnel` serves a redirect stub pointing to `quack_tunnel`.
 - **Tailscale ACL change:** update `"tagOwners"` from `"tag:erpl-tunnel"` to **`"tag:quack-tunnel"`**.
 
 </details>
@@ -122,7 +124,7 @@ The examples above *consume* a service. The reverse publishes a DuckDB next to S
 **On the gateway node:**
 
 ```sql
-INSTALL 'erpl' FROM 'http://get.erpl.io'; LOAD 'erpl';
+INSTALL 'erpl' FROM 'https://get.erpl.io'; LOAD 'erpl';
 CREATE SECRET sap (TYPE sap_rfc, ASHOST 'sap.internal', SYSNR '00',
     CLIENT '100', USER 'DEVELOPER', PASSWD '…', LANG 'EN');
 
@@ -208,7 +210,7 @@ For the SAP side, install the erpl plugin too (`/plugin marketplace add DataZooD
 |---|---|---|
 | `tunnel_import(secret, remote_host, remote_port [, local_port, timeout, bind_all])` | pragma | Bring a remote service to a local port; returns `(tunnel_id, message)`. Omitting `local_port` or passing `0` binds an OS-assigned ephemeral loopback port (read back from `tunnels().local_port`). Alias: `tunnel_create`. |
 | `tunnel_export(secret, local_port [, local_host, remote_port, remote_host, timeout])` | pragma | Publish a local port onto the network; returns `(tunnel_id, remote_port, message)`. |
-| `tunnels()` | table | Active tunnels both ways: `tunnel_id, backend, direction, ssh_host, ssh_port, ssh_user, remote_host, remote_port, local_port, bind_addr, local_host, status, healthy`. `healthy` is a structured `BOOLEAN` reflecting live listening/exporting state. |
+| `tunnels()` | table | Active tunnels both ways: `tunnel_id, backend, direction, ssh_host, ssh_port, ssh_user, remote_host, remote_port, local_port, bind_addr, local_host, status, healthy`. `healthy` is `false` once the tunnel cannot serve any more, for example because the SSH connection was lost. `status` says why, and also why the last connection through a working tunnel failed. |
 | `tunnel_close(id)` / `tunnel_close_all` | pragma | Close one / all tunnels (idempotent). |
 | `tunnel_peers(secret [, tag, online_only])` † | table | Mesh peers (peer-local, no API token): `backend, host_name, dns_name, mesh_ip, tags, online`. Supports both Tailscale and NetBird (`tags` is empty on NetBird, which manages access groups server-side). Optional `tag` (normalized `tag:` prefix, case-insensitive) and `online_only` filters run server-side in C++. |
 | `tunnel_self(secret)` † | table | This node's own mesh identity — including the `mesh_ip` peers should dial. |
@@ -216,7 +218,7 @@ For the SAP side, install the erpl plugin too (`/plugin marketplace add DataZooD
 
 † Present only in **mesh-enabled builds** — the published Linux, macOS and Windows artifacts; not in musl/wasm SSH-only builds. Check what your build has with `SELECT function_name FROM duckdb_functions() WHERE function_name LIKE 'tunnel_%';`.
 
-`tunnel_import` binds `127.0.0.1` by default; pass `bind_all = true` for all interfaces. `timeout` (seconds) bounds how long it waits for the listener.
+`tunnel_import` binds `127.0.0.1` by default; pass `bind_all = true` for all interfaces. `timeout` (seconds, default 60) bounds each step: connecting to the SSH server, handshake, login, and waiting for the listener.
 
 ### Direction: import vs export
 
@@ -224,7 +226,7 @@ For the SAP side, install the erpl plugin too (`/plugin marketplace add DataZooD
 
 **Import** when the data lives elsewhere and you want to query it: `remote_host`/`remote_port` are the service you want, `local_port` is the local address you get back for it (`0` or omitted requests an ephemeral port). This is `ssh -L`, applied uniformly to SSH, Tailscale, and NetBird.
 
-**Export** when *this* DuckDB is the thing worth reaching: publish `local_port` onto your mesh address (find it with `SELECT * FROM tunnel_self(secret = 'ts');`) or onto an SSH bastion (`ssh -R`). On a mesh, `remote_host` is rejected. Over SSH, `remote_port` defaults to `local_port`; pass `remote_port = 0` to let the server choose one and read it back from the returned row.
+**Export** when *this* DuckDB is the thing worth reaching: publish `local_port` onto your mesh address (find it with `SELECT * FROM tunnel_self(secret = 'ts');`) or onto an SSH bastion (`ssh -R`). On a mesh, `remote_host` is rejected. Over SSH, the port listens on the server's `127.0.0.1` unless you name another address in `remote_host` (and sshd's `GatewayPorts` allows it). `remote_port` defaults to `local_port`; pass `remote_port = 0` to let the server choose one and read it back from the returned row.
 
 `tunnel_create` is a deprecated alias of `tunnel_import`, kept so existing scripts keep working.
 
@@ -246,8 +248,7 @@ CREATE SECRET s (TYPE tunnel, backend 'tailscale', auth_key '…',
 
 -- NetBird (TYPE tunnel, backend 'netbird')
 CREATE SECRET s (TYPE tunnel, backend 'netbird', setup_key '…',
-    hostname '…', groups 'duckdb', management_url '' /* empty = NetBird cloud */,
-    ephemeral true, state_dir '…');
+    hostname '…', management_url '' /* empty = NetBird cloud */, state_dir '…');
 ```
 
 Sensitive fields (`password`, `passphrase`, `private_key_path`, `auth_key`, `setup_key`) are always redacted in `duckdb_secrets()`.

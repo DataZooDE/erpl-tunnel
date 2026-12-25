@@ -21,17 +21,16 @@ secret's transport. Anything that can talk to `localhost:<local_port>` then reac
    the tunnel must be that port, or set `GWSERV` in the `sap_rfc` secret to the local port.
 2. **Local means 127.0.0.1.** Point clients at `127.0.0.1`/`localhost`; `bind_all = true` opens the port on all
    interfaces — only when other machines must use it.
-3. **A port in use fails** — on a mesh with `local port N is already in use`, over SSH as `Failed to bind to
-   port N…` in `tunnels().status`. Picking another `local_port` means re-pointing the client; for SAP set the
-   secret's `GWSERV` to the new port (check with `PRAGMA sap_rfc_ping`).
+3. **A port in use fails** with `local port N is already in use`. Picking another `local_port` means re-pointing
+   the client; for SAP set the secret's `GWSERV` to the new port (check with `PRAGMA sap_rfc_ping`).
 4. **On a mesh, `remote_host` is a peer name or mesh IP**; over SSH it is resolved *on the bastion*, so internal
    names work there.
 
 ## `PRAGMA tunnel_import(secret = …, remote_host = …, remote_port = … [, local_port, timeout, bind_all])`
 
 Returns `(tunnel_id, message)`. Omit `local_port` or pass `local_port = 0` to bind an OS-assigned ephemeral
-loopback port and read it back from `tunnels().local_port`. `timeout` (seconds) bounds the wait for the
-listener. `tunnel_create` is a deprecated alias.
+loopback port and read it back from `tunnels().local_port`. `timeout` (seconds, default 60) bounds each
+step: SSH connect, handshake, login and the wait for the listener. `tunnel_create` is a deprecated alias.
 
 ## SAP through a bastion
 

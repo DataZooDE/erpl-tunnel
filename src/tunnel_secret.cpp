@@ -32,39 +32,12 @@ SecretMatch LookupTunnelSecret(ClientContext &context, const std::string &secret
 
 unique_ptr<BaseSecret> CreateTunnelSecretFunction(ClientContext &context, CreateSecretInput &input) {
     // Create a new tunnel secret carrying the type the user wrote (tunnel|ssh_tunnel).
+    // DuckDB has already rejected parameters that SetTunnelSecretParameters does not list.
     vector<string> prefix_paths;
     auto result = make_uniq<KeyValueSecret>(prefix_paths, input.type, TUNNEL_SECRET_PROVIDER, input.name);
     
-    // Recognised keys across all backends. Unknown keys are rejected. The 'backend'
-    // discriminator selects ssh (default) | tailscale | netbird (ADR-005). The
-    // ssh_tunnel secret type is retained as a backward-compatible alias.
-    static const std::vector<std::string> kKnownKeys = {
-        // discriminator
-        "backend",
-        // ssh (host/user/port are friendly aliases for ssh_host/ssh_user/ssh_port)
-        "ssh_host", "ssh_port", "ssh_user", "host", "user", "port",
-        "password", "private_key_path", "passphrase", "auth_method", "host_key_fingerprint",
-        // mesh (tailscale / netbird)
-        "auth_key", "setup_key", "hostname", "tags", "groups", "control_url",
-        "management_url", "state_dir", "ephemeral"};
-
     for (const auto &named_param : input.options) {
         auto lower_name = StringUtil::Lower(named_param.first);
-        bool known = false;
-        for (const auto &k : kKnownKeys) {
-            if (lower_name == k) {
-                known = true;
-                break;
-            }
-        }
-        if (!known) {
-            throw InvalidInputException(
-                "Unknown tunnel secret parameter '" + lower_name + "'. Valid parameters:\n"
-                "  SSH:      host/user/port (or ssh_host/ssh_user/ssh_port), password, "
-                "private_key_path, passphrase, host_key_fingerprint\n"
-                "  Mesh:     backend ('tailscale'|'netbird'), auth_key, setup_key, hostname, "
-                "tags, groups, control_url, management_url, ephemeral, state_dir");
-        }
         // Normalise the friendly SSH aliases so downstream code reads one canonical key.
         if (lower_name == "host") {
             lower_name = "ssh_host";
@@ -154,13 +127,8 @@ TunnelAuthParams ConvertTunnelSecretToAuthParams(const KeyValueSecret &duck_secr
     // Extract SSH port
     auto ssh_port_val = duck_secret.TryGetValue("ssh_port");
     if (!ssh_port_val.IsNull()) {
-        try {
-            auth_params.ssh_port = std::stoi(ssh_port_val.ToString());
-        } catch (const std::exception &) {
-            auth_params.ssh_port = 22; // Default SSH port
-        }
-    } else {
-        auth_params.ssh_port = 22; // Default SSH port
+        // Throws on anything that is not a number: the default port may belong to another server.
+        auth_params.ssh_port = ssh_port_val.DefaultCastAs(LogicalType::INTEGER).GetValue<int32_t>();
     }
     
     // Extract SSH user
@@ -230,31 +198,6 @@ std::string GetTunnelSecretNameFromParams(const TableFunctionBindInput &input) {
 
 std::string GetTunnelSecretNameFromParams(const FunctionParameters &parameters) {
     return SecretNameFrom(parameters.named_parameters);
-}
-
-
-TunnelAuthParams GetTunnelAuthParamsFromContext(ClientContext &context, const TableFunctionBindInput &parameters) {
-    auto secret_name = GetTunnelSecretNameFromParams(parameters);
-    return GetTunnelAuthParamsFromContext(context, secret_name);
-}
-
-TunnelAuthParams GetTunnelAuthParamsFromContext(ClientContext &context, const FunctionParameters &parameters) {
-    auto secret_name = GetTunnelSecretNameFromParams(parameters);
-    return GetTunnelAuthParamsFromContext(context, secret_name);
-}
-
-TunnelAuthParams GetTunnelAuthParamsFromContext(ClientContext &context, const std::string &secret_name) {
-    TunnelAuthParams auth_params;
-    
-    if (!secret_name.empty()) {
-        // Use secret for connection
-        auth_params = TunnelAuthParams::FromContext(context, secret_name);
-    } else {
-        // Use context settings for connection
-        auth_params = TunnelAuthParams::FromContext(context);
-    }
-    
-    return auth_params;
 }
 
 } // namespace duckdb 

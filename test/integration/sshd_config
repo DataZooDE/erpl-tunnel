@@ -26,6 +26,14 @@ LogLevel INFO
 AllowUsers root
 PermitEmptyPasswords no
 
+# The client chooses the bind address of a remote forward, so the export tests see
+# which address tunnel_export asks for (the default "no" would hide a wildcard).
+GatewayPorts clientspecified
+
+# New keys after 2 MB instead of 1 GB, so that e2e_ssh_bad_link.sh sees the key exchanges
+# of a long transfer.
+RekeyLimit 2M
+
 # Session settings
 X11Forwarding yes
 X11DisplayOffset 10

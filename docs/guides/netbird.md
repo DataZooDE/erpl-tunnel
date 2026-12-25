@@ -42,9 +42,7 @@ or the kernel-module gotcha in
 CREATE SECRET nb (TYPE tunnel, backend 'netbird',
     setup_key      '…',
     hostname       'duckdb-eu-1',   -- this node's device name
-    groups         'duckdb',        -- optional
     management_url '',              -- empty = NetBird cloud; a URL = self-hosted
-    ephemeral      true,
     state_dir      '');
 ```
 
@@ -136,7 +134,7 @@ instead.
 `quack`, and `quack_tunnel`:
 
 ```sql
-INSTALL 'erpl' FROM 'http://get.erpl.io'; LOAD 'erpl';
+INSTALL 'erpl' FROM 'https://get.erpl.io'; LOAD 'erpl';
 INSTALL quack; LOAD quack;
 LOAD quack_tunnel;
 
@@ -176,7 +174,7 @@ CALL quack_serve('quack:127.0.0.1:9494', token => 'a-long-shared-token',
     allow_other_hostname => true);
 
 CREATE SECRET nb (TYPE tunnel, backend 'netbird',
-    setup_key 'A2C8E62B-38F5-…', hostname 'duckdb-bw-gw', groups 'duckdb');
+    setup_key 'A2C8E62B-38F5-…', hostname 'duckdb-bw-gw');
 PRAGMA tunnel_export(secret = 'nb', local_port = 9494);
 
 SELECT mesh_ip FROM tunnel_self(secret = 'nb');   -- hand this to your peers

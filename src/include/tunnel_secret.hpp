@@ -14,7 +14,6 @@ static constexpr const char *TUNNEL_SECRET_PROVIDER = "config";
 // 'tunnel' type that also carries mesh backends (ADR-005).
 static constexpr const char *TUNNEL_SECRET_TYPE_NAME = "ssh_tunnel";
 static constexpr const char *TUNNEL_SECRET_TYPE_ALIAS = "tunnel";
-static constexpr const char *TUNNEL_SECRET_DEFAULT_PATH = "*";
 
 // Look up a tunnel secret by name under either registered type ('ssh_tunnel' or
 // 'tunnel'). Returns a match if found under either; a non-match otherwise.
@@ -29,10 +28,5 @@ void RegisterTunnelSecretType(ExtensionLoader &loader);
 // Get the secret name from the named parameters
 std::string GetTunnelSecretNameFromParams(const TableFunctionBindInput &parameters);
 std::string GetTunnelSecretNameFromParams(const FunctionParameters &parameters);
-
-// Get the secret from the context
-TunnelAuthParams GetTunnelAuthParamsFromContext(ClientContext &context, const TableFunctionBindInput &parameters);
-TunnelAuthParams GetTunnelAuthParamsFromContext(ClientContext &context, const FunctionParameters &parameters);
-TunnelAuthParams GetTunnelAuthParamsFromContext(ClientContext &context, const std::string &secret_name);
 
 } // namespace duckdb 

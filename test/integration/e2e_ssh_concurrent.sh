@@ -5,7 +5,7 @@
 # Opens ONE SSH tunnel via PRAGMA tunnel_import(local_port=0) to the Docker
 # sshd bastion -> http-service:8000, reads back the OS-assigned local_port and
 # healthy=true from tunnels(), then fires 6 simultaneous HTTP requests through
-# that single LIBSSH2_SESSION* to prove session_mutex_ thread-safety and zero
+# that single LIBSSH2_SESSION* to prove the session lock's thread-safety and zero
 # data races/corruption. Also verifies omitted local_port works end-to-end.
 #
 # Usage:
