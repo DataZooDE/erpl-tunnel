@@ -305,7 +305,7 @@ inline socket_t ListenTcp(const std::string &bind_addr, int &port, std::string &
     if (bind(s, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0) {
         err = "local port " + std::to_string(port) +
               " is already in use, or this user may not bind it. Choose a free local_port.";
-    } else if (getsockname(s, reinterpret_cast<sockaddr *>(&addr), &len) != 0 || listen(s, 16) != 0) {
+    } else if (getsockname(s, reinterpret_cast<sockaddr *>(&addr), &len) != 0 || listen(s, SOMAXCONN) != 0) {
         err = "could not listen on local port " + std::to_string(port) + ".";
     } else {
         SetSocketNonBlocking(s);

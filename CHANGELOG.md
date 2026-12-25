@@ -43,6 +43,7 @@ from source if you need them (musl is SSH-only).
   waits for ever for a client that stopped reading.
 - **[ssh/mesh]** `tunnels()` is never empty by accident while another thread opens or closes a tunnel, and does not
   wait for a mesh peer that does not answer.
+- **[ssh/mesh]** Bursts of more than 16 new connections are no longer refused.
 - **[ssh]** On Windows another local process can no longer take over the port of an import (`SO_EXCLUSIVEADDRUSE`).
 - Loading the extension into a second database of the same process no longer closes the tunnels of the first.
 - A server whose host-key fingerprint cannot be computed is refused, also when none is pinned; errors no longer

@@ -50,7 +50,7 @@ void SshExporter::Start(int timeout_seconds) {
 
     int bound = 0;
     listener_ = libssh2_channel_forward_listen_ex(session_, attrs_.remote_host.c_str(), attrs_.remote_port,
-                                                  &bound, 16);
+                                                  &bound, SOMAXCONN);
     if (listener_ == nullptr) {
         // The server does not tell us WHICH of these it was, so name them all.
         throw IOException(
