@@ -218,7 +218,7 @@ For the SAP side, install the erpl plugin too (`/plugin marketplace add DataZooD
 
 † Present only in **mesh-enabled builds** — the published Linux, macOS and Windows artifacts; not in musl/wasm SSH-only builds. Check what your build has with `SELECT function_name FROM duckdb_functions() WHERE function_name LIKE 'tunnel_%';`.
 
-`tunnel_import` binds `127.0.0.1` by default; pass `bind_all = true` for all interfaces. `timeout` (seconds) bounds how long it waits for the listener.
+`tunnel_import` binds `127.0.0.1` by default; pass `bind_all = true` for all interfaces. `timeout` (seconds, default 60) bounds each step: connecting to the SSH server, handshake, login, and waiting for the listener.
 
 ### Direction: import vs export
 

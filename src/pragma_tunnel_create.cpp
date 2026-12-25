@@ -46,6 +46,9 @@ string TunnelCreate(ClientContext &context, const FunctionParameters &parameters
             "loopback port (read it back from tunnels().local_port).\n"
             "(named parameters use '=' — a PRAGMA does not accept ':=')");
     }
+    if (remote_port > kMaxPortNumber) {
+        throw InvalidInputException("tunnel_import: remote_port must be between 1 and 65535.");
+    }
     if (local_port < 0 || local_port > kMaxPortNumber) {
         throw InvalidInputException(
             "tunnel_import: local_port must be between 0 and 65535 "
@@ -74,10 +77,9 @@ string TunnelCreate(ClientContext &context, const FunctionParameters &parameters
     PostHogTelemetry::Instance().CaptureFeature("tunnel_import", {{"backend", "ssh"}});
 #endif
     {
-        auto auth_params = GetTunnelAuthParamsFromContext(context, parameters);
+        auto auth_params = TunnelAuthParams::FromContext(context, secret_name);
         tunnel_id = g_tunnel_manager->CreateTunnel(auth_params, remote_host, remote_port, local_port,
-                                                   auth_params.ssh_host, auth_params.ssh_port,
-                                                   auth_params.ssh_user, timeout_seconds, bind_all);
+                                                   timeout_seconds, bind_all);
     }
 
     // An unpinned SSH host key is reported once, here, at creation (issue #16).

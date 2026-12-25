@@ -59,12 +59,16 @@ e2e integration_tests host_key_e2e: export ERPL_SSH_USER ?= root
 e2e integration_tests host_key_e2e: export ERPL_SSH_PASSWORD ?= testpass
 
 # Real end-to-end payload test: forward a local port through the docker sshd
-# bastion to the private HTTP service and fetch a real response with curl.
-# Requires `make test_up` first. Uses the debug build by default.
+# bastion to the private HTTP service and fetch a real response with curl. Then the
+# opposite: SSH servers that never answer. Requires `make test_up` first. Uses the
+# debug build by default.
 .PHONY: e2e
 e2e: debug
 	DUCKDB_BIN=$(PROJ_DIR)build/debug/duckdb \
 	  test/integration/e2e_http_over_tunnel.sh \
+	  $(EXT_DEBUG)
+	DUCKDB_BIN=$(PROJ_DIR)build/debug/duckdb \
+	  test/integration/e2e_ssh_unresponsive.sh \
 	  $(EXT_DEBUG)
 
 # The mirror of `e2e`: publish a local HTTP server onto the bastion with
@@ -208,8 +212,8 @@ quack_export_netbird: nb_seeder
 	  $(EXT_RELEASE)
 
 # Fast, DuckDB-free C++ unit tests (Catch2, bundled with duckdb): the pure
-# mesh-peers JSON parser and the verified mesh-shim cache (real files). Seconds;
-# no vcpkg, no docker — just needs the duckdb submodule.
+# mesh-peers JSON parser, the verified mesh-shim cache (real files) and the socket
+# helpers. Seconds; no vcpkg, no docker — just needs the duckdb submodule.
 .PHONY: core_tests
 core_tests:
 	mkdir -p build
@@ -223,6 +227,11 @@ core_tests:
 	    test/cpp/test_shim_cache.cpp src/shim_cache.cpp \
 	    -o build/core_tests_shim_cache
 	build/core_tests_shim_cache
+	g++ -std=c++17 -O0 -g -fsanitize=address \
+	    -Isrc/include -Iduckdb/third_party/catch \
+	    test/cpp/test_socket_compat.cpp \
+	    -o build/core_tests_socket_compat
+	build/core_tests_socket_compat
 
 # Check the Claude Code plugin (plugins/quack-tunnel/) and README against the built
 # extension: every tunnel_* name registered, every skill reference resolves, every

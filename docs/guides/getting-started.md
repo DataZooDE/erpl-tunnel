@@ -111,8 +111,9 @@ port, and `remote_host` chooses the bind address there.
 
 - The listener binds **loopback** (`127.0.0.1`). Pass `bind_all = true` to
   `tunnel_import` to listen on all interfaces.
-- `tunnel_import` waits up to `timeout` seconds (default 60) for the listener to
-  be ready, then returns an actionable error.
+- `timeout` (seconds, default 60) bounds each step of `tunnel_import`: connecting to
+  the SSH server, handshake, login and waiting for the listener. Then you get an
+  actionable error.
 - Secrets **redact** every sensitive field in `duckdb_secrets()`.
 
 ## When something goes wrong

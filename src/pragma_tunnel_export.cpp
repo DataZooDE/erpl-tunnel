@@ -110,7 +110,7 @@ string TunnelExport(ClientContext &context, const FunctionParameters &parameters
 
     // SSH: a real remote-forward (ssh -R) via libssh2_channel_forward_listen.
     PostHogTelemetry::Instance().CaptureFeature("tunnel_export", {{"backend", "ssh"}});
-    auto auth_params = GetTunnelAuthParamsFromContext(context, parameters);
+    auto auth_params = TunnelAuthParams::FromContext(context, secret_name);
     int timeout_seconds = 60;
     for (const auto &param : parameters.named_parameters) {
         if (param.first == "timeout") {
@@ -119,15 +119,15 @@ string TunnelExport(ClientContext &context, const FunctionParameters &parameters
     }
     const int64_t tunnel_id = g_tunnel_manager->CreateSshExport(
         auth_params, local_host, local_port, remote_host, remote_port, timeout_seconds);
-    const int bound = g_tunnel_manager->GetTunnelBoundPort(tunnel_id);
+    const auto attrs = g_tunnel_manager->GetTunnelAttributes(tunnel_id);
     // An unpinned SSH host key is reported once, here, at creation (issue #16).
     std::string message = "Exporting " + local_host + ":" + std::to_string(local_port) + " via the SSH server";
-    const auto host_key_warning = ReportHostKeyStatus(context, g_tunnel_manager->GetTunnelAttributes(tunnel_id));
+    const auto host_key_warning = ReportHostKeyStatus(context, attrs);
     if (!host_key_warning.empty()) {
         message += ". " + host_key_warning;
     }
-    return StringUtil::Format("SELECT %lld as tunnel_id, %d as remote_port, %s as message", tunnel_id, bound,
-                              KeywordHelper::WriteQuoted(message, '\''));
+    return StringUtil::Format("SELECT %lld as tunnel_id, %d as remote_port, %s as message", tunnel_id,
+                              attrs.remote_port, KeywordHelper::WriteQuoted(message, '\''));
 }
 
 static PragmaFunction MakeExportPragma(const char *name) {

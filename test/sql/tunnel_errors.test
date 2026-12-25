@@ -37,3 +37,39 @@ statement error
 PRAGMA tunnel_create(secret='agent_secret', remote_host='h', remote_port='80', local_port='9096');
 ----
 Use auth_method 'key' or
+
+# auth_method 'key' without a key, or an unknown auth_method, must fail before a
+# connection is opened (.invalid never resolves), not fall back to the password.
+statement ok
+CREATE SECRET key_without_path (
+    TYPE ssh_tunnel, host 'bastion.invalid', user 'root', password 'pw', auth_method 'key'
+);
+
+statement error
+PRAGMA tunnel_import(secret='key_without_path', remote_host='h', remote_port=80);
+----
+no credentials for auth_method 'key'
+
+statement ok
+CREATE SECRET unknown_method (
+    TYPE ssh_tunnel, host 'bastion.invalid', user 'root', password 'pw', auth_method 'kerberos'
+);
+
+statement error
+PRAGMA tunnel_import(secret='unknown_method', remote_host='h', remote_port=80);
+----
+no credentials for auth_method 'kerberos'
+
+# A port that is not a number must not silently become 22.
+statement ok
+CREATE SECRET bad_port (TYPE ssh_tunnel, host 'bastion.invalid', port NULL, user 'root', password 'pw');
+
+statement error
+PRAGMA tunnel_import(secret='bad_port', remote_host='h', remote_port=80);
+----
+Could not convert string 'NULL' to INT32
+
+statement error
+PRAGMA tunnel_import(secret='bad_port', remote_host='h', remote_port=65536);
+----
+remote_port must be between 1 and 65535

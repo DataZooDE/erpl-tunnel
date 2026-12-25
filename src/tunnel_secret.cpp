@@ -200,29 +200,4 @@ std::string GetTunnelSecretNameFromParams(const FunctionParameters &parameters) 
     return SecretNameFrom(parameters.named_parameters);
 }
 
-
-TunnelAuthParams GetTunnelAuthParamsFromContext(ClientContext &context, const TableFunctionBindInput &parameters) {
-    auto secret_name = GetTunnelSecretNameFromParams(parameters);
-    return GetTunnelAuthParamsFromContext(context, secret_name);
-}
-
-TunnelAuthParams GetTunnelAuthParamsFromContext(ClientContext &context, const FunctionParameters &parameters) {
-    auto secret_name = GetTunnelSecretNameFromParams(parameters);
-    return GetTunnelAuthParamsFromContext(context, secret_name);
-}
-
-TunnelAuthParams GetTunnelAuthParamsFromContext(ClientContext &context, const std::string &secret_name) {
-    TunnelAuthParams auth_params;
-    
-    if (!secret_name.empty()) {
-        // Use secret for connection
-        auth_params = TunnelAuthParams::FromContext(context, secret_name);
-    } else {
-        // Use context settings for connection
-        auth_params = TunnelAuthParams::FromContext(context);
-    }
-    
-    return auth_params;
-}
-
 } // namespace duckdb 
