@@ -138,17 +138,14 @@ std::string HostKeyTypeLabel(LIBSSH2_SESSION *session) {
 std::string VerifyHostKey(LIBSSH2_SESSION *session, const std::string &expected, const std::string &host,
                           int port, const std::string &context_label) {
     const std::string actual = ComputeHostKeyFingerprint(session);
-    if (expected.empty()) {
-        return actual;
-    }
     const std::string where = host + ":" + std::to_string(port);
     if (actual.empty()) {
         throw IOException(context_label + ": host key verification FAILED for " + where +
                           ": could not compute the SHA256 fingerprint of the server's host key, so it "
-                          "cannot be checked against host_key_fingerprint. The connection was closed before "
+                          "can neither be checked nor reported. The connection was closed before "
                           "authenticating, so no password or key was sent.");
     }
-    if (actual != expected) {
+    if (!expected.empty() && actual != expected) {
         throw IOException(context_label + ": host key verification FAILED for " + where + ": expected " + expected +
                           ", but the server presented " + actual + " (" + HostKeyTypeLabel(session) +
                           "). The connection was closed before authenticating, so no password or key was sent. "
