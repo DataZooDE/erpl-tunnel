@@ -91,7 +91,8 @@ private:
     void RemoveTunnel(int64_t tunnel_id);
 };
 
-// Global tunnel manager instance (defined in tunnel_extension.cpp)
+// The process's tunnels (defined in tunnel_extension.cpp). One manager for all
+// databases of the process; loading the extension again must not replace it.
 extern std::unique_ptr<TunnelManager> g_tunnel_manager;
 
 } // namespace duckdb 

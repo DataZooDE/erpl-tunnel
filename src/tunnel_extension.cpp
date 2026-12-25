@@ -55,8 +55,9 @@
 
 namespace duckdb {
 
-// Global tunnel manager instance
-std::unique_ptr<TunnelManager> g_tunnel_manager;
+// Global tunnel manager instance. Created once per process, not per LOAD: replacing it
+// closed the tunnels that other databases of the process were using.
+std::unique_ptr<TunnelManager> g_tunnel_manager = std::make_unique<TunnelManager>();
 
 // CalVer version, matching the erpl / erpl-web scheme: git tags are vYYYY.MM.DD
 // (with an optional .N for same-day re-releases) and the same YYYY.MM.DD string is
@@ -183,9 +184,6 @@ static FunctionDescription TunnelDoc(string description, vector<string> examples
 static void RegisterTunnelFunctions(ExtensionLoader &loader) {
     // Register tunnel secret type
     RegisterTunnelSecretType(loader);
-
-    // Initialize tunnel manager
-    g_tunnel_manager = std::make_unique<TunnelManager>();
 
     // Register pragma functions. All arguments here are named parameters except on
     // tunnel_close and tunnel_mesh_activate, so only those two set parameter_names --

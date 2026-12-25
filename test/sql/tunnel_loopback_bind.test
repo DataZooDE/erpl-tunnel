@@ -40,6 +40,15 @@ SELECT bind_addr FROM tunnels() WHERE local_port = 9061;
 ----
 0.0.0.0
 
+# The tunnels belong to the process. A second database that loads the extension must
+# not close them (it used to replace, and so destroy, the tunnel manager).
+restart
+
+query I
+SELECT count(*) FROM tunnels();
+----
+2
+
 statement ok
 PRAGMA tunnel_close_all;
 
