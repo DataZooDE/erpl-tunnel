@@ -1,5 +1,6 @@
 #include "mesh_forwarder.hpp"
 
+#include "duckdb/common/error_data.hpp"
 #include "duckdb/common/exception.hpp"
 
 #include <chrono>
@@ -60,7 +61,7 @@ void MeshForwarder::AcceptLoop() {
             mesh_sock = static_cast<socket_t>(backend_->Dial(attrs_.remote_host, attrs_.remote_port));
         } catch (const std::exception &e) {
             std::lock_guard<std::mutex> lock(mu_);
-            attrs_.error_message = e.what();
+            attrs_.error_message = ErrorData(e).RawMessage();
             CloseSocketHandle(client);
             continue;
         }
@@ -68,6 +69,8 @@ void MeshForwarder::AcceptLoop() {
             CloseSocketHandle(client);
             CloseSocketHandle(mesh_sock);
         }
+        std::lock_guard<std::mutex> lock(mu_);
+        attrs_.error_message.clear();
     }
 }
 

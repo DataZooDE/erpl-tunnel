@@ -47,6 +47,8 @@ Tunnels live as long as the DuckDB process.
 | `nothing is listening on 127.0.0.1:N` (SSH export) | Local service not started | Start it, then export. Mesh exports do not check — start the service first anyway |
 | `remote_host applies only to the ssh backend` | Mesh export | Drop `remote_host`; peers use `tunnel_self` |
 | SSH server refused the remote port | sshd forwarding policy, taken port, port < 1024 | `AllowTcpForwarding yes`, free port > 1024, or `remote_port = 0` |
+| `healthy` is false, `status` says `the SSH connection to … was lost` | Server restarted or network cut; a tunnel does not reconnect | `tunnel_close` it, then open a new one |
+| `status` ends with `the last connection failed: …` | The tunnel works, but its target refused or did not answer | Fix the target; the next connection that works clears it |
 | Export reachable only on the SSH server | Default, and `GatewayPorts no` | `GatewayPorts clientspecified` + `remote_host = '0.0.0.0'` (or `GatewayPorts yes`) |
 | Peer: TLS/handshake error on quack `ATTACH` | quack defaults to HTTPS remotely | `DISABLE_SSL true` |
 | Peer: `schema "lake" does not exist` | quack serves only the default catalog | Views in `main` |

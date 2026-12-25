@@ -60,6 +60,8 @@ struct TunnelConnectionAttributes {
     // where the local side is just bind_addr:local_port.
     std::string local_host{"127.0.0.1"};
     std::string status;
+    // Why the last connection through the tunnel failed; empty if it did not. Part of
+    // the status column of tunnels().
     std::string error_message;
     // SSH only: the SHA256 fingerprint of the host key the server presented, its
     // type as `ssh-keygen -lf` labels it, and whether it was checked against a
@@ -147,7 +149,11 @@ void CloseChannel(SshSession &ssh, LIBSSH2_CHANNEL *channel);
 
 // Called by the accept loops all the time, with ssh.mutex held. Sends what is left and a
 // keepalive every 30 s: firewalls and sshd's ClientAliveInterval cut an idle session.
-void KeepSessionAlive(SshSession &ssh);
+// False when the connection to the server is gone.
+bool KeepSessionAlive(SshSession &ssh);
+
+// The accept loop's last act then: tunnels() shows healthy = false and why.
+void EndLostSession(SshSession &ssh, std::mutex &attrs_mutex, TunnelConnectionAttributes &attrs);
 
 // No thread may use the session any more.
 void CloseSshSession(SshSession &ssh);

@@ -91,7 +91,8 @@ void SshExporter::Serve(LIBSSH2_CHANNEL *channel) {
 }
 
 void SshExporter::AcceptLoop() {
-    while (ssh_.running.load()) {
+    bool lost = false;
+    while (ssh_.running.load() && !lost) {
         // Wait outside the session lock. The timeout matters: a forwarding thread may have
         // read the new connection from the socket already.
         WaitSocket(ssh_.socket, POLLIN, 100);
@@ -99,11 +100,17 @@ void SshExporter::AcceptLoop() {
         {
             std::lock_guard<std::mutex> lock(ssh_.mutex);
             channel = libssh2_channel_forward_accept(listener_);
-            KeepSessionAlive(ssh_);
+            // Without a new connection the error is EAGAIN. Whatever goes wrong with the
+            // session instead, libssh2 reports as CHANNEL_UNKNOWN.
+            lost = (channel == nullptr && libssh2_session_last_errno(ssh_.handle) != LIBSSH2_ERROR_EAGAIN) ||
+                   !KeepSessionAlive(ssh_);
         }
         if (channel != nullptr && !workers_.Start([this, channel]() { Serve(channel); })) {
             CloseChannel(ssh_, channel);
         }
+    }
+    if (lost) {
+        EndLostSession(ssh_, mu_, attrs_);
     }
 }
 

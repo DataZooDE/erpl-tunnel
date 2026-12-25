@@ -112,9 +112,9 @@ allows nothing else. Set `GatewayPorts clientspecified` on the server and pass
 `remote_host = '0.0.0.0'` (or set `GatewayPorts yes`) to let other machines reach it. This applies to SSH only; a mesh export is reachable from every
 peer that policy allows.
 
-**`an inbound connection arrived but 127.0.0.1:N refused it`** — the export is fine
-and still listening; the *local* service went away. Restart it; connections will be
-served again without re-running `tunnel_export`.
+**`tunnels().status` ends with `the last connection failed: could not connect to
+127.0.0.1:N`** — the export is fine and still listening; the *local* service went
+away. Restart it; connections will be served again without re-running `tunnel_export`.
 
 **`Quack server token must be at least 4 characters long`** — `quack_serve` rejects
 a short `token =>`. It fails the `CALL` but leaves the rest of your script running,

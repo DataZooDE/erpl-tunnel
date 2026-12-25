@@ -144,10 +144,16 @@ void StartForwarding(SshSession &ssh) {
     ssh.running.store(true);
 }
 
-void KeepSessionAlive(SshSession &ssh) {
-    FlushUnsent(ssh);
-    int seconds_to_next = 0;
-    libssh2_keepalive_send(ssh.handle, &seconds_to_next);
+bool KeepSessionAlive(SshSession &ssh) {
+    return FlushUnsent(ssh) && !SocketClosed(ssh.socket) && libssh2_keepalive_send(ssh.handle, nullptr) == 0;
+}
+
+void EndLostSession(SshSession &ssh, std::mutex &attrs_mutex, TunnelConnectionAttributes &attrs) {
+    ssh.running.store(false);
+    std::lock_guard<std::mutex> lock(attrs_mutex);
+    attrs.status = std::string(kStatusClosed) + ": the SSH connection to " + attrs.ssh_host +
+                   " was lost. Close this tunnel and open a new one.";
+    attrs.error_message.clear();
 }
 
 void CloseSshSession(SshSession &ssh) {
@@ -334,7 +340,8 @@ void TunnelConnection::WorkerFunction() {
     const int32_t remote_port = attributes_.remote_port;
 
     socket_t client = kInvalidSocket; // accepted, and waiting for its SSH channel
-    while (ssh_.running.load()) {
+    bool lost = false;
+    while (ssh_.running.load() && !lost) {
         if (SocketValid(client)) {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         } else if (WaitSocket(listen_socket_, POLLIN, 100)) {
@@ -357,12 +364,15 @@ void TunnelConnection::WorkerFunction() {
                 err = libssh2_session_last_errno(ssh_.handle);
                 detail = err == LIBSSH2_ERROR_TIMEOUT ? "no answer" : SshErrorDetail(ssh_.handle);
             }
-            KeepSessionAlive(ssh_);
+            lost = !KeepSessionAlive(ssh_);
         }
         if (channel == nullptr && err == LIBSSH2_ERROR_EAGAIN) {
             continue;
         }
         if (channel == nullptr) {
+            // The server refused, or did not answer within a minute: that ends this
+            // connection. Anything else is an error of the session.
+            lost = lost || (err != LIBSSH2_ERROR_CHANNEL_FAILURE && err != LIBSSH2_ERROR_TIMEOUT);
             CloseSocketHandle(client);
         } else if (!workers_.Start([this, client, channel]() { ForwardConnection(ssh_, channel, client); })) {
             CloseSocketHandle(client);
@@ -374,6 +384,12 @@ void TunnelConnection::WorkerFunction() {
             channel != nullptr ? "" : remote_host + ":" + std::to_string(remote_port) + ": " + detail;
     }
     CloseSocketHandle(client);
+    if (lost) {
+        // Clients are refused from now on, instead of waiting for nothing.
+        CloseSocketHandle(listen_socket_);
+        listen_socket_ = kInvalidSocket;
+        EndLostSession(ssh_, attrs_mutex_, attributes_);
+    }
 }
 
 } // namespace duckdb

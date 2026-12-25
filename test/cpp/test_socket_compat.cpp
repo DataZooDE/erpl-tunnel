@@ -81,6 +81,24 @@ TEST_CASE("SendAll to a peer that hung up fails instead of raising SIGPIPE", "[s
     CHECK_FALSE(SendAll(pair.fd[0], "data", 4, running));
 }
 
+TEST_CASE("SocketClosed sees that the peer hung up, also behind unread data", "[socket]") {
+    std::string err;
+    int port = 0;
+    const socket_t listener = ListenTcp("127.0.0.1", port, err);
+    const socket_t client = DialTcp("127.0.0.1", port, err, 2000);
+    REQUIRE(WaitSocket(listener, POLLIN, 2000));
+    const socket_t server = accept(listener, nullptr, nullptr);
+    CHECK_FALSE(SocketClosed(client));
+    REQUIRE(SocketSend(server, "data", 4) == 4);
+    REQUIRE(WaitSocket(client, POLLIN, 2000));
+    CHECK_FALSE(SocketClosed(client));
+    CloseSocketHandle(server);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK(SocketClosed(client));
+    CloseSocketHandle(client);
+    CloseSocketHandle(listener);
+}
+
 TEST_CASE("DialTcp reaches a ListenTcp listener on descriptors beyond FD_SETSIZE", "[socket]") {
     ManyOpenFiles many;
     std::string err;

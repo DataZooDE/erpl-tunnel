@@ -220,6 +220,20 @@ inline void ShutdownSocket(socket_t s) noexcept {
 #endif
 }
 
+// True when the peer closed the connection or it failed. recv() would tell only after all
+// data before it has been read.
+inline bool SocketClosed(socket_t s) {
+    pollfd fd{};
+    fd.fd = s;
+    fd.events = POLLIN;
+    short closed = POLLHUP | POLLERR | POLLNVAL;
+#ifdef POLLRDHUP // Linux: the peer's side only, and on request
+    fd.events |= POLLRDHUP;
+    closed |= POLLRDHUP;
+#endif
+    return PollSockets(&fd, 1, 0) > 0 && (fd.revents & closed) != 0;
+}
+
 // Winsock requires an explicit per-process startup. Deliberately process-wide and
 // deliberately never paired with WSACleanup: mesh tunnels and their Go runtime
 // outlive any individual connection object, so a matched cleanup on some other

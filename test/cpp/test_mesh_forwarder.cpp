@@ -35,6 +35,7 @@ static std::atomic<int> g_min_fd {0};
 // without DuckDB and src/mesh_backend.cpp.
 Exception::Exception(ExceptionType, const string &msg) : std::runtime_error(msg) {}
 IOException::IOException(const string &msg) : Exception(ExceptionType::IO, msg) {}
+ErrorData::ErrorData(const std::exception &ex) : initialized(true), type(ExceptionType::IO), raw_message(ex.what()) {}
 MeshBackend::MeshBackend(MeshOptions opts) : opts_(std::move(opts)) {}
 MeshBackend::~MeshBackend() = default;
 void MeshBackend::EnsureUp() {}

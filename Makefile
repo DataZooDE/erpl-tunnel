@@ -60,7 +60,7 @@ e2e integration_tests host_key_e2e: export ERPL_SSH_PASSWORD ?= testpass
 
 # Real end-to-end payload test: forward a local port through the docker sshd
 # bastion to the private HTTP service and fetch a real response with curl. Then the
-# opposite: SSH servers that never answer, and a slow link. Requires
+# opposite: SSH servers that never answer, and a slow link that breaks. Requires
 # `make test_up` first. Uses the debug build by default.
 .PHONY: e2e
 e2e: debug

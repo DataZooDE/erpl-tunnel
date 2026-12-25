@@ -41,12 +41,15 @@ from source if you need them (musl is SSH-only).
 - **[ssh/mesh]** A client that half-closes its connection to an SSH export or a mesh import gets the whole reply.
 - **[mesh]** Finished connections of an import are cleaned up while the tunnel runs, and `tunnel_close` no longer
   waits for ever for a client that stopped reading.
-- **[ssh/mesh]** `tunnels()` is never empty by accident while another thread opens or closes a tunnel, and does not
-  wait for a mesh peer that does not answer.
-- **[ssh/mesh]** Bursts of more than 16 new connections are no longer refused.
 - **[ssh]** Imports and exports no longer hang when the link to the server is full: a packet that was sent in part
   blocked the whole tunnel, for good if the server started a key exchange at that moment. Clients of an export that
   hang up in the middle of a download no longer leave a connection to the service behind.
+- **[ssh]** A lost SSH connection ends the tunnel: `tunnels()` shows `healthy = false` and the reason. It stayed
+  `true`, with one core at 100%. An idle import now sends keepalives, so firewalls and sshd do not cut it.
+- **[ssh/mesh]** `tunnels().status` says why the last connection through an import or an SSH export failed.
+- **[ssh/mesh]** `tunnels()` is never empty by accident while another thread opens or closes a tunnel, and does not
+  wait for a mesh peer that does not answer.
+- **[ssh/mesh]** Bursts of more than 16 new connections are no longer refused.
 - **[ssh]** On Windows another local process can no longer take over the port of an import (`SO_EXCLUSIVEADDRUSE`).
 - Loading the extension into a second database of the same process no longer closes the tunnels of the first.
 - A server whose host-key fingerprint cannot be computed is refused, also when none is pinned; errors no longer

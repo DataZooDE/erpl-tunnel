@@ -7,6 +7,8 @@
 #   1. Many connections on a link that is always full, with key exchanges (RekeyLimit in
 #      sshd_config): every one finishes, with the right data.
 #   2. Clients that hang up in the middle of a download leave nothing behind.
+#   3. status says why the last connection failed, and stops when one works again.
+#   4. When the link breaks, both tunnels are healthy = false.
 #
 # Usage:
 #   make test_up
@@ -54,8 +56,10 @@ def service(conn):  # b"D": send SIZE bytes; b"F": send for ever; b"E": echo
     conn.close()
     serving.discard(conn)
 
+links = []
 def slow_link(conn):
     server = socket.create_connection(BASTION)
+    links.extend((conn, server))
     def copy(source, target, rate):
         try:
             while data := source.recv(16384):
@@ -95,10 +99,11 @@ out = sql(f"""LOAD '{env("EXT")}';
 CREATE SECRET bastion (TYPE ssh_tunnel, ssh_host '127.0.0.1', ssh_port {serve(slow_link)},
     ssh_user '{env("ERPL_SSH_USER", "root")}', password '{env("ERPL_SSH_PASSWORD", "testpass")}');
 PRAGMA tunnel_export(secret='bastion', local_port={service_port}, remote_port={REMOTE_PORT}, timeout=30);
-PRAGMA tunnel_import(secret='bastion', remote_host='127.0.0.1', remote_port={REMOTE_PORT}, timeout=30);""")
+PRAGMA tunnel_import(secret='bastion', remote_host='127.0.0.1', remote_port={REMOTE_PORT}, timeout=30);
+PRAGMA tunnel_import(secret='bastion', remote_host='127.0.0.1', remote_port=1, timeout=30);""")
 def tunnels(where="true"):
     return sql(f"SELECT tunnel_id, local_port, healthy, status FROM tunnels() WHERE {where} ORDER BY tunnel_id;")
-if len(tunnels()) != 2:
+if len(tunnels()) != 3:
     sys.exit("FAIL: the tunnels did not open: " + "\n".join(out))
 port = int(tunnels("tunnel_id = 2")[0].split("|")[1])
 
@@ -142,6 +147,17 @@ for _ in range(5):
         check(False, "a new connection after the load", error)
         break
 check(wait_for(lambda: not serving), "clients that hang up leave no connection behind", f"{len(serving)} left")
+
+# 3. The error of the last connection. tunnel_import itself makes the first one.
+check(wait_for(lambda: tunnels("tunnel_id = 3 AND healthy AND status LIKE '%connection failed: 127.0.0.1:1: %'")),
+      "status says why the last connection failed", tunnels())
+check(len(tunnels("healthy AND status NOT LIKE '%failed%'")) == 2, "... and only there", tunnels())
+
+# 4. The link breaks.
+for link in links:
+    link.shutdown(socket.SHUT_RDWR)
+check(wait_for(lambda: len(tunnels("NOT healthy AND status LIKE '%connection to 127.0.0.1 was lost%'")) == 3),
+      "tunnels() reports a broken link", tunnels())
 
 duckdb.stdin.close()
 check(wait_for(lambda: duckdb.poll() is not None), "DuckDB exits at once", "still running")
