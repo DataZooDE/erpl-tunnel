@@ -72,7 +72,7 @@ CREATE SECRET nb (TYPE tunnel, backend 'netbird',
 |---|---|
 | `ssh` | `ssh_host`/`host`, `ssh_port`/`port` (22), `ssh_user`/`user`, `password`, `private_key_path`, `passphrase`, `auth_method` (`password`, `key`), `host_key_fingerprint` (`SHA256:…` or the bare base64; ssh only) |
 | `tailscale` | `auth_key`, `hostname`, `tags` (`tag:` prefix added), `control_url` (Headscale), `ephemeral`, `state_dir` (empty = throwaway) |
-| `netbird` | `setup_key`, `hostname`, `management_url` (self-hosted), `groups` (no effect — set on the key), `ephemeral`, `state_dir` |
+| `netbird` | `setup_key`, `hostname`, `management_url` (self-hosted), `state_dir`; `groups` and `ephemeral` have no effect — set them on the key |
 
 `password`, `passphrase`, `private_key_path`, `auth_key` and `setup_key` are redacted in `duckdb_secrets()`;
 `host_key_fingerprint` is public and shown.

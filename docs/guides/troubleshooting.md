@@ -71,10 +71,10 @@ NetBird's Go userspace packet filter instead, applies the ACL, and needs no kern
 module or root. (Alternative, if you control the host: `sudo modprobe ip_set_hash_net
 ip_set_hash_ip`.)
 
-**`groups` on a NetBird secret has no effect** — NetBird assigns groups from the
-**setup key** (configured where you create the key), and its embed API exposes no
-client-side group option, so the field is accepted for symmetry with Tailscale's
-`tags` but cannot change anything. Set the groups on the setup key instead.
+**`groups` or `ephemeral` on a NetBird secret has no effect** — NetBird takes both from
+the **setup key** (configured where you create the key), and its embed API exposes no
+client-side option for them, so the fields are accepted but cannot change anything.
+Set them on the setup key instead.
 
 **Testing NetBird locally without a cloud account** — you don't need one. Run
 management with `IdpManagerConfig: none` against a store seeded from NetBird's own

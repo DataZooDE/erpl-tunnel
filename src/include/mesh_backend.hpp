@@ -24,11 +24,10 @@ struct MeshOptions {
     std::string setup_key;   // netbird
     std::string hostname;
     std::string tags;        // tailscale
-    std::string groups;      // netbird
     std::string control_url; // tailscale (Headscale)
     std::string mgmt_url;    // netbird
     std::string state_dir;
-    bool ephemeral = false;
+    bool ephemeral = false;  // tailscale
     // quack_tunnel_shim_directory of the connection that built this backend; used if
     // this backend is what first activates the mesh in the process.
     std::string shim_directory;

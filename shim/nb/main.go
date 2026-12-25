@@ -41,10 +41,8 @@ type node struct {
 	client     *nbembed.Client
 	setupKey   string
 	hostname   string
-	groups     string
 	mgmtURL    string
 	statePath  string
-	ephemeral  bool
 	up         bool
 	lastErr    string
 	exports    map[C.long]*meshpair.Exporter
@@ -133,8 +131,6 @@ func mesh_set_str(h C.long, key *C.char, val *C.char) C.int {
 		n.setupKey = v
 	case "hostname":
 		n.hostname = v
-	case "groups":
-		n.groups = v
 	case "mgmt_url", "management_url":
 		n.mgmtURL = v
 	case "state_dir":
@@ -145,14 +141,9 @@ func mesh_set_str(h C.long, key *C.char, val *C.char) C.int {
 
 //export mesh_set_bool
 func mesh_set_bool(h C.long, key *C.char, val C.int) C.int {
-	n := get(h)
-	if n == nil {
+	// No boolean option applies here: the setup key decides whether the peer is ephemeral.
+	if get(h) == nil {
 		return 1
-	}
-	if C.GoString(key) == "ephemeral" {
-		n.mu.Lock()
-		n.ephemeral = val != 0
-		n.mu.Unlock()
 	}
 	return 0
 }

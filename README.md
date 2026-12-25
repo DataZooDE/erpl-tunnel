@@ -248,8 +248,7 @@ CREATE SECRET s (TYPE tunnel, backend 'tailscale', auth_key '…',
 
 -- NetBird (TYPE tunnel, backend 'netbird')
 CREATE SECRET s (TYPE tunnel, backend 'netbird', setup_key '…',
-    hostname '…', groups 'duckdb', management_url '' /* empty = NetBird cloud */,
-    ephemeral true, state_dir '…');
+    hostname '…', management_url '' /* empty = NetBird cloud */, state_dir '…');
 ```
 
 Sensitive fields (`password`, `passphrase`, `private_key_path`, `auth_key`, `setup_key`) are always redacted in `duckdb_secrets()`.

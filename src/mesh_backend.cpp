@@ -76,7 +76,6 @@ void MeshBackend::EnsureUp() {
         set("setup_key", opts_.setup_key);
         set("hostname", opts_.hostname);
         set("tags", opts_.tags);
-        set("groups", opts_.groups);
         set("control_url", opts_.control_url);
         set("mgmt_url", opts_.mgmt_url);
         set("state_dir", opts_.state_dir);
@@ -229,7 +228,6 @@ std::shared_ptr<MeshBackend> MeshBackendFromSecret(ClientContext &context, const
     opts.setup_key = get("setup_key");
     opts.hostname = get("hostname");
     opts.tags = get("tags");
-    opts.groups = get("groups");
     opts.control_url = get("control_url");
     opts.mgmt_url = get("management_url");
     opts.state_dir = get("state_dir");
@@ -259,7 +257,7 @@ std::shared_ptr<MeshBackend> MeshBackendFromSecret(ClientContext &context, const
     // secret yields a new node rather than silently reusing the old credentials.
     const std::string key = secret_name + "\x1f" + std::to_string(static_cast<int>(opts.kind)) +
                             "\x1f" + opts.auth_key + "\x1f" + opts.setup_key + "\x1f" +
-                            opts.hostname + "\x1f" + opts.tags + "\x1f" + opts.groups + "\x1f" +
+                            opts.hostname + "\x1f" + opts.tags + "\x1f" +
                             opts.control_url + "\x1f" + opts.mgmt_url + "\x1f" + opts.state_dir +
                             "\x1f" + (opts.ephemeral ? "1" : "0");
 
